@@ -441,6 +441,36 @@ export async function apiAdminHapusLayanan(id: string) {
   );
 }
 
+// Admin: Jadwal Praktik
+export async function apiAdminTambahJadwal(payload: {
+  dokterId: string;
+  hari: number;
+  jamMulai: string;
+  jamSelesai: string;
+  kuota: number;
+}) {
+  return fetchApi<any>("/api/admin/jadwal", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiAdminUpdateJadwal(
+  id: string,
+  payload: {
+    hari?: number;
+    jamMulai?: string;
+    jamSelesai?: string;
+    kuota?: number;
+    aktif?: boolean;
+  }
+) {
+  return fetchApi<any>(`/api/admin/jadwal/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 // Admin: Pengguna
 export async function apiAdminGetPengguna(params?: {
   q?: string;

@@ -19,9 +19,12 @@ import {
   apiUpdateProfil,
   apiGetPekerjaanNotifikasi,
   apiGetLayanan,
+  apiGetJadwal,
   apiAdminTambahLayanan,
   apiAdminUpdateLayanan,
   apiAdminHapusLayanan,
+  apiAdminTambahJadwal,
+  apiAdminUpdateJadwal,
   apiAdminGetPengguna,
   apiAdminTambahPengguna,
   apiAdminUpdatePengguna,
@@ -2400,7 +2403,13 @@ export default function ClinicWorkspace({
         })();
         return;
       } else if (editor.type === "Jadwal") {
-        if (get("start") >= get("end")) {
+        const jamMulai = get("start").slice(0, 5);
+        const jamSelesai = get("end").slice(0, 5);
+        const doctorId = get("doctor") || editSchedule?.doctor || "";
+        const hari = Number(get("day"));
+        const kuota = Number(get("quota"));
+
+        if (jamMulai >= jamSelesai) {
           setError("Jam selesai harus setelah jam mulai.");
           return;
         }
@@ -2410,29 +2419,69 @@ export default function ClinicWorkspace({
             (s) =>
               s.id !== editor.id &&
               s.active &&
-              s.doctor === get("doctor") &&
-              s.day === Number(get("day")) &&
-              s.start < get("end") &&
-              s.end > get("start"),
+              s.doctor === doctorId &&
+              s.day === hari &&
+              s.start < jamSelesai &&
+              s.end > jamMulai,
           )
         ) {
           setError("Jadwal bentrok dengan sesi aktif dokter yang sama.");
           return;
         }
-        const value = {
-          id: editor.id || `j${Date.now()}`,
-          doctor: get("doctor"),
-          day: Number(get("day")),
-          start: get("start"),
-          end: get("end"),
-          quota: Number(get("quota")),
-          active,
-        };
-        setSchedules((s) =>
-          editor.id
-            ? s.map((item) => (item.id === editor.id ? value : item))
-            : [...s, value],
-        );
+        (async () => {
+          try {
+            const isUuid =
+              Boolean(editor.id) &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                editor.id!,
+              );
+            if (isUuid && editor.id) {
+              const res = await apiAdminUpdateJadwal(editor.id, {
+                hari,
+                jamMulai,
+                jamSelesai,
+                kuota,
+                aktif: active,
+              });
+              if (res.error) throw new Error(res.error.message);
+            } else {
+              const res = await apiAdminTambahJadwal({
+                dokterId: doctorId,
+                hari,
+                jamMulai,
+                jamSelesai,
+                kuota,
+              });
+              if (res.error) throw new Error(res.error.message);
+            }
+            const updated = await apiGetJadwal();
+            if (updated.data) {
+              setSchedules(
+                updated.data.map((sch: any) => ({
+                  id: sch.id,
+                  doctor: sch.dokterId || sch.dokter_id,
+                  day: sch.hari,
+                  start: sch.jamMulai
+                    ? String(sch.jamMulai).slice(0, 5)
+                    : "08:00",
+                  end: sch.jamSelesai
+                    ? String(sch.jamSelesai).slice(0, 5)
+                    : "12:00",
+                  quota: sch.kuota || 10,
+                  active: sch.aktif ?? true,
+                })),
+              );
+            }
+            setEditor(null);
+            setError("");
+            notify("Jadwal praktik berhasil disimpan ke database.");
+          } catch (err: any) {
+            setError(err.message || "Gagal menyimpan jadwal praktik.");
+          } finally {
+            setBusy(false);
+          }
+        })();
+        return;
       } else if (editor.type === "Pengguna") {
         const staffPayload = {
           email: get("email"),
