@@ -10,7 +10,7 @@ import { HttpError } from "@/lib/auth";
  */
 export async function daftarPasien({ q = "", page = 1, pageSize = 10 } = {}) {
   const p = Math.max(1, Number(page) || 1);
-  const ps = Math.min(50, Math.max(1, Number(pageSize) || 10));
+  const ps = Math.min(100, Math.max(1, Number(pageSize) || 10));
   const offset = (p - 1) * ps;
 
   const kondisi = q

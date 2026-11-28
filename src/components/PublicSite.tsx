@@ -93,7 +93,7 @@ export default function PublicSite({
   visits,
   clinic,
 }: Props) {
-  const { login, loginCepat } = useClinic()
+  const { login, loginCepat, currentUser, logout } = useClinic()
   const router = useRouter()
   const [menuOpen, setMenuOpen] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -540,6 +540,42 @@ export default function PublicSite({
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
+  const roleDashboardPaths: Record<string, string> = {
+    Admin: "/admin",
+    Petugas: "/petugas",
+    Dokter: "/dokter-dashboard",
+    Pasien: "/pasien",
+  }
+  const dashboardHref = currentUser
+    ? roleDashboardPaths[currentUser.role] || "/pasien"
+    : "/login"
+
+  const goToDashboard = () => {
+    setMenuOpen(false)
+    try {
+      router.push(dashboardHref)
+    } catch {
+      window.location.href = dashboardHref
+    }
+  }
+
+  const handleBookAction = () => {
+    setMenuOpen(false)
+    if (currentUser) {
+      const target =
+        currentUser.role === "Pasien"
+          ? `/pasien?tab=${encodeURIComponent("Daftar Kunjungan")}`
+          : dashboardHref
+      try {
+        router.push(target)
+      } catch {
+        window.location.href = target
+      }
+      return
+    }
+    onBook()
+  }
+
   const Brand = () => (
     <button
       className="web-brand"
@@ -699,30 +735,60 @@ export default function PublicSite({
               </button>
             ))}
             <div className="web-nav-mobile-actions">
-              <button
-                type="button"
-                className="web-nav-mobile-login"
-                onClick={() => go("Login")}
-              >
-                Masuk
-              </button>
+              {currentUser ? (
+                <>
+                  <button
+                    type="button"
+                    className="web-nav-mobile-login"
+                    onClick={goToDashboard}
+                  >
+                    Dashboard {currentUser.role}
+                  </button>
+                  <button
+                    type="button"
+                    className="web-nav-mobile-login"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      logout()
+                    }}
+                  >
+                    Keluar
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="web-nav-mobile-login"
+                  onClick={() => go("Login")}
+                >
+                  Masuk
+                </button>
+              )}
               <button
                 type="button"
                 className="web-nav-mobile-cta"
-                onClick={() => {
-                  setMenuOpen(false)
-                  onBook()
-                }}
+                onClick={handleBookAction}
               >
                 Daftar Kunjungan <Icon name="arrow" size={16} />
               </button>
             </div>
           </nav>
           <div className="web-header-actions">
-            <button className="web-login" onClick={() => go("Login")}>
-              Masuk
-            </button>
-            <button className="web-button" onClick={onBook}>
+            {currentUser ? (
+              <>
+                <button className="web-login" onClick={goToDashboard}>
+                  Dashboard {currentUser.role}
+                </button>
+                <button className="web-login" onClick={() => logout()}>
+                  Keluar
+                </button>
+              </>
+            ) : (
+              <button className="web-login" onClick={() => go("Login")}>
+                Masuk
+              </button>
+            )}
+            <button className="web-button" onClick={handleBookAction}>
               Daftar Kunjungan <Icon name="arrow" size={16} />
             </button>
             <button
@@ -1765,11 +1831,22 @@ export default function PublicSite({
             </div>
             <div className="web-footer-column">
               <h3>Untuk Pasien</h3>
-              <button onClick={onBook}>Daftar Kunjungan</button>
-              <button onClick={() => go("Login")}>Masuk ke Akun</button>
-              <button onClick={() => go("Registrasi")}>
-                Registrasi Pasien
-              </button>
+              <button onClick={handleBookAction}>Daftar Kunjungan</button>
+              {currentUser ? (
+                <>
+                  <button onClick={goToDashboard}>
+                    Dashboard {currentUser.role}
+                  </button>
+                  <button onClick={() => logout()}>Keluar</button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => go("Login")}>Masuk ke Akun</button>
+                  <button onClick={() => go("Registrasi")}>
+                    Registrasi Pasien
+                  </button>
+                </>
+              )}
               <button onClick={() => go("Profil")}>Profil Klinik</button>
               <button onClick={() => go("Lokasi")}>Informasi Lokasi</button>
             </div>

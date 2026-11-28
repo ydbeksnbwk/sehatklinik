@@ -330,12 +330,12 @@ export default function ClinicWorkspace({
         : null;
 
     let resolvedRole: Role = role;
-    if (initialRole && initialRole !== "Publik") {
+    if (initialRole === "Publik") {
+      resolvedRole = "Publik";
+    } else if (initialRole) {
       resolvedRole = initialRole;
     } else if (userRole) {
       resolvedRole = userRole;
-    } else if (initialRole) {
-      resolvedRole = initialRole;
     } else {
       resolvedRole = role !== "Publik" ? role : "Publik";
     }
@@ -2496,15 +2496,24 @@ export default function ClinicWorkspace({
             if (res.error) throw new Error(res.error.message);
             const refUsers = await apiAdminGetPengguna({ pageSize: 100 });
             if (refUsers.data) {
+              const staffRoles = new Set(["admin", "petugas", "dokter"]);
               setUsers(
-                refUsers.data.map((r: any) => ({
-                  id: r.id,
-                  name: r.nama,
-                  email: r.email || staffPayload.email,
-                  role: r.role.charAt(0).toUpperCase() + r.role.slice(1),
-                  active: r.statusAktif,
-                  telepon: r.telepon,
-                })),
+                refUsers.data
+                  .filter((r: any) =>
+                    staffRoles.has(String(r.role || "").toLowerCase()),
+                  )
+                  .map((r: any) => {
+                    const rawRole = String(r.role || "petugas").toLowerCase();
+                    return {
+                      id: r.id,
+                      name: r.nama || r.email?.split("@")[0] || "Pengguna",
+                      email: r.email || staffPayload.email || "-",
+                      role: (rawRole.charAt(0).toUpperCase() +
+                        rawRole.slice(1)) as Role,
+                      active: r.statusAktif ?? true,
+                      telepon: r.telepon || "-",
+                    };
+                  }),
               );
             }
             setEditor(null);
@@ -3500,13 +3509,51 @@ export default function ClinicWorkspace({
                                     );
                                     if (res.error)
                                       throw new Error(res.error.message);
-                                    setUsers((previous) =>
-                                      previous.map((item) =>
-                                        item.id === u.id
-                                          ? { ...item, active: !item.active }
-                                          : item,
-                                      ),
-                                    );
+                                    const refUsers = await apiAdminGetPengguna({
+                                      pageSize: 100,
+                                    });
+                                    if (refUsers.data) {
+                                      const staffRoles = new Set([
+                                        "admin",
+                                        "petugas",
+                                        "dokter",
+                                      ]);
+                                      setUsers(
+                                        refUsers.data
+                                          .filter((r: any) =>
+                                            staffRoles.has(
+                                              String(r.role || "").toLowerCase(),
+                                            ),
+                                          )
+                                          .map((r: any) => {
+                                            const rawRole = String(
+                                              r.role || "petugas",
+                                            ).toLowerCase();
+                                            return {
+                                              id: r.id,
+                                              name:
+                                                r.nama ||
+                                                r.email?.split("@")[0] ||
+                                                "Pengguna",
+                                              email: r.email || "-",
+                                              role: (rawRole
+                                                .charAt(0)
+                                                .toUpperCase() +
+                                                rawRole.slice(1)) as Role,
+                                              active: r.statusAktif ?? true,
+                                              telepon: r.telepon || "-",
+                                            };
+                                          }),
+                                      );
+                                    } else {
+                                      setUsers((previous) =>
+                                        previous.map((item) =>
+                                          item.id === u.id
+                                            ? { ...item, active: !item.active }
+                                            : item,
+                                        ),
+                                      );
+                                    }
                                     notify(
                                       `Status akun ${u.name} berhasil diperbarui.`,
                                     );

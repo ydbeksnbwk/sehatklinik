@@ -16,6 +16,7 @@ import {
   apiGetMe,
   apiGetKunjungan,
   apiGetPasien,
+  apiAdminGetPengguna,
   apiTambahKunjungan,
   apiTransisiKunjungan,
   apiSimpanPemeriksaan,
@@ -757,9 +758,91 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
     return false;
   }
 
+  const loadRoleSpecificData = async (targetRole: Role | null) => {
+    if (!targetRole) return;
+
+    // Muat seluruh data pasien dari backend untuk peran Petugas dan Admin
+    if (targetRole === "Petugas" || targetRole === "Admin") {
+      try {
+        const allPatients: Patient[] = [];
+        let pageNum = 1;
+        let totalPages = 1;
+        do {
+          const pRes = await apiGetPasien({ page: pageNum, pageSize: 100 });
+          if (!pRes.data) break;
+          for (const p of pRes.data) {
+            allPatients.push({
+              id: p.id || p.noRekamMedis || p.no_rekam_medis,
+              name: p.nama,
+              phone: p.telepon || "-",
+              birth: p.tanggalLahir || p.tanggal_lahir || "2000-01-01",
+              gender:
+                p.jenisKelamin === "P" || p.jenis_kelamin === "P"
+                  ? "Perempuan"
+                  : "Laki-laki",
+              address: p.alamat || "-",
+              emergency: p.kontakDarurat || p.kontak_darurat || "-",
+              account: Boolean(p.profileId || p.profile_id || p.punyaAkun),
+              nik: p.nik || "-",
+            });
+          }
+          totalPages = pRes.meta?.totalPages || 1;
+          pageNum += 1;
+        } while (pageNum <= totalPages && pageNum <= 10);
+
+        setPatients(allPatients);
+      } catch {}
+    }
+
+    // Muat seluruh akun staf (admin, petugas, dokter) untuk peran Admin
+    if (targetRole === "Admin") {
+      try {
+        const staffRoles = new Set(["admin", "petugas", "dokter"]);
+        const allStaff: ClinicUser[] = [];
+        let pageNum = 1;
+        let totalPages = 1;
+        do {
+          const uRes = await apiAdminGetPengguna({
+            page: pageNum,
+            pageSize: 100,
+          });
+          if (!uRes.data) break;
+          for (const r of uRes.data) {
+            const rawRole = String(r.role || "").toLowerCase();
+            if (!staffRoles.has(rawRole)) continue;
+            const roleCap = (rawRole.charAt(0).toUpperCase() +
+              rawRole.slice(1)) as Role;
+            allStaff.push({
+              id: r.id,
+              name: r.nama || r.email?.split("@")[0] || "Pengguna",
+              email: r.email || "-",
+              role: roleCap,
+              active: r.statusAktif ?? true,
+              telepon: r.telepon || "-",
+            });
+          }
+          totalPages = uRes.meta?.totalPages || 1;
+          pageNum += 1;
+        } while (pageNum <= totalPages && pageNum <= 10);
+
+        setUsers(allStaff);
+      } catch {}
+    }
+  };
+
   const loadBackendData = async () => {
     setLoadingData(true);
     let currentRole: Role | null = null;
+    const isPublicPath =
+      typeof window !== "undefined" &&
+      ["/", "/profil", "/layanan", "/dokter", "/jadwal", "/lokasi", "/login", "/daftar"].some(
+        (p) =>
+          window.location.pathname === p ||
+          (p !== "/" &&
+            window.location.pathname.startsWith(`${p}/`) &&
+            !window.location.pathname.startsWith("/dokter/dashboard")),
+      );
+
     try {
       // 1. Cek sesi login aktif via cookie httpOnly
       try {
@@ -788,7 +871,9 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
             telepon: u.telepon || "-",
           };
           setCurrentUser(authUser);
-          setRole(roleCap);
+          if (!isPublicPath) {
+            setRole(roleCap);
+          }
 
           if (roleCap === "Pasien" || authUser.pasienId) {
             const currentPatient: Patient = {
@@ -959,40 +1044,8 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      // Muat data pasien dari backend HANYA untuk peran Petugas dan Admin
-      if (currentRole === "Petugas" || currentRole === "Admin") {
-        try {
-          const pRes = await apiGetPasien();
-          if (pRes.data && pRes.data.length > 0) {
-            const dbPatients: Patient[] = pRes.data.map((p: any) => ({
-              id: p.id || p.noRekamMedis || p.no_rekam_medis,
-              name: p.nama,
-              phone: p.telepon || "-",
-              birth: p.tanggalLahir || p.tanggal_lahir || "2000-01-01",
-              gender:
-                p.jenisKelamin === "P" || p.jenis_kelamin === "P"
-                  ? "Perempuan"
-                  : "Laki-laki",
-              address: p.alamat || "-",
-              emergency: p.kontakDarurat || p.kontak_darurat || "-",
-              account: Boolean(p.profileId || p.profile_id),
-              nik: p.nik || "-",
-            }));
-            setPatients((prev) => {
-              const currentP = prev.find(
-                (item) => item.account && item.id.length > 10,
-              );
-              if (currentP && !dbPatients.some((p) => p.id === currentP.id)) {
-                return [currentP, ...dbPatients];
-              }
-              return dbPatients;
-            });
-          }
-        } catch {}
-      }
-
       if (currentRole) {
-        await fetchVisits();
+        await Promise.all([loadRoleSpecificData(currentRole), fetchVisits()]);
       }
     } catch (err) {
       console.warn("Gagal memuat data dari backend:", err);
@@ -1997,8 +2050,12 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    // Segera muat notifikasi backend terisolasi untuk profileId pengguna yang baru login
-    await refreshNotifications(userRole, fullUser.id);
+    // Segera muat notifikasi, data pasien/staf sesuai peran, dan kunjungan
+    await Promise.all([
+      refreshNotifications(userRole, fullUser.id),
+      loadRoleSpecificData(userRole),
+      fetchVisits(),
+    ]);
     return {
       success: true,
       message: `Selamat datang, ${authUser.name}!`,
