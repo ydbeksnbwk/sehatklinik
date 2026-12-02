@@ -348,9 +348,6 @@ export async function apiHapusSemuaNotifikasi() {
   return fetchApi<{ dihapus: number }>("/api/notifikasi", {
     method: "DELETE",
   });
-}>(`/api/notifikasi/${id}`, {
-    method: "PATCH",
-  });
 }
 
 // Pekerjaan Web Push Notifikasi (Admin & Petugas)
