@@ -1,11 +1,17 @@
 import { apiHandler } from "@/lib/api-handler";
-import { and, asc, count, desc, eq, ilike, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, or } from "drizzle-orm";
+import { pgSchema, text, uuid } from "drizzle-orm/pg-core";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { profiles } from "@/db/schema";
 import { HttpError, handleError, requireRole } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+
+const authUsers = pgSchema("auth").table("users", {
+  id: uuid("id").primaryKey(),
+  email: text("email"),
+});
 
 const PenggunaCreateSchema = z.object({
   email: z
@@ -53,7 +59,8 @@ async function _GET(request) {
       conditions.push(
         or(
           ilike(profiles.nama, `%${q}%`),
-          ilike(profiles.telepon, `%${q}%`)
+          ilike(profiles.telepon, `%${q}%`),
+          ilike(authUsers.email, `%${q}%`)
         )
       );
     }
@@ -73,36 +80,30 @@ async function _GET(request) {
     const [{ total }] = await db
       .select({ total: count() })
       .from(profiles)
+      .leftJoin(authUsers, eq(profiles.id, authUsers.id))
       .where(whereClause);
 
     const rows = await db
-      .select()
+      .select({
+        id: profiles.id,
+        nama: profiles.nama,
+        email: authUsers.email,
+        telepon: profiles.telepon,
+        role: profiles.role,
+        statusAktif: profiles.statusAktif,
+        createdAt: profiles.createdAt,
+      })
       .from(profiles)
+      .leftJoin(authUsers, eq(profiles.id, authUsers.id))
       .where(whereClause)
       .orderBy(desc(profiles.createdAt))
       .limit(pageSize)
       .offset(offset);
 
-    // Ambil data email pengguna dari Supabase Auth Admin
-    const emailMap = new Map();
-    try {
-      const admin = supabaseAdmin();
-      const { data: authData } = await admin.auth.admin.listUsers({
-        perPage: 1000,
-      });
-      if (authData?.users) {
-        for (const u of authData.users) {
-          emailMap.set(u.id, u.email);
-        }
-      }
-    } catch {
-      // Abaikan jika listUsers auth gagal, fallback email tetap null
-    }
-
     const resultData = rows.map((r) => ({
       id: r.id,
       nama: r.nama,
-      email: emailMap.get(r.id) || null,
+      email: r.email || null,
       telepon: r.telepon,
       role: r.role,
       statusAktif: r.statusAktif,

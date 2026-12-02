@@ -21,7 +21,6 @@ import {
   apiTransisiKunjungan,
   apiSimpanPemeriksaan,
   apiLogin,
-  apiLoginCepat,
   apiLogout,
   apiRefreshSession,
   apiGetPushKunci,
@@ -31,7 +30,7 @@ import {
   apiTandaiNotifikasiDibaca,
 } from "@/utils/api";
 import {
-  DEMO_DATE,
+  TODAY_DATE,
   remaining,
   queueLabel,
   dateLabel,
@@ -181,9 +180,6 @@ type ClinicContextType = {
     email: string,
     password?: string,
   ) => Promise<{ success: boolean; message: string; user?: ClinicUser }>;
-  loginCepat: (
-    peran: "pasien" | "petugas" | "dokter" | "admin",
-  ) => Promise<{ success: boolean; message: string; user?: ClinicUser }>;
   logout: () => Promise<void> | void;
 
   clinic: ClinicProfile;
@@ -204,6 +200,8 @@ type ClinicContextType = {
   loadingData: boolean;
   /** True setelah GET /api/auth/me selesai dicek; dipakai agar UI tidak berkedip antara login dan dasbor. */
   authChecked: boolean;
+  /** True saat proses cek sesi awal atau proses login sedang berlangsung. */
+  isAuthLoading: boolean;
   unreadCount: number;
   addNotification: (
     notif: Omit<NotificationItem, "id" | "timestamp" | "isRead">,
@@ -214,7 +212,6 @@ type ClinicContextType = {
   deleteNotification: (id: string) => void;
   clearAllNotifications: () => void;
   requestWebPushPermission: () => Promise<void>;
-  sendDemoPushNotification: (customType?: NotificationType) => void;
   retryNotificationJob: (id: string) => void;
   refreshNotifications: (
     targetRole?: Role,
@@ -387,8 +384,8 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
   const [doctorFilter, setDoctorFilter] = useState("");
   const [serviceFilter, setServiceFilter] = useState("");
   const [range, setRange] = useState({
-    from: `${DEMO_DATE.slice(0, 7)}-01`,
-    to: DEMO_DATE,
+    from: `${TODAY_DATE.slice(0, 7)}-01`,
+    to: TODAY_DATE,
   });
   const [pagination, setPagination] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
@@ -405,7 +402,7 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
     patient: "",
     service: "s1",
     doctor: "d1",
-    date: DEMO_DATE,
+    date: TODAY_DATE,
     schedule: "j1",
     complaint: "",
   });
@@ -413,6 +410,7 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [editingProfile, setEditingProfile] = useState(false);
   const [initialized, setInitialized] = useState(false);
 
@@ -794,11 +792,11 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
       } catch {}
     }
 
-    // Muat seluruh akun staf (admin, petugas, dokter) untuk peran Admin
+    // Muat seluruh akun pengguna (admin, petugas, dokter, pasien) untuk peran Admin
     if (targetRole === "Admin") {
       try {
-        const staffRoles = new Set(["admin", "petugas", "dokter"]);
-        const allStaff: ClinicUser[] = [];
+        const validRoles = new Set(["admin", "petugas", "dokter", "pasien"]);
+        const allUsers: ClinicUser[] = [];
         let pageNum = 1;
         let totalPages = 1;
         do {
@@ -809,10 +807,10 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
           if (!uRes.data) break;
           for (const r of uRes.data) {
             const rawRole = String(r.role || "").toLowerCase();
-            if (!staffRoles.has(rawRole)) continue;
+            if (!validRoles.has(rawRole)) continue;
             const roleCap = (rawRole.charAt(0).toUpperCase() +
               rawRole.slice(1)) as Role;
-            allStaff.push({
+            allUsers.push({
               id: r.id,
               name: r.nama || r.email?.split("@")[0] || "Pengguna",
               email: r.email || "-",
@@ -825,13 +823,14 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
           pageNum += 1;
         } while (pageNum <= totalPages && pageNum <= 10);
 
-        setUsers(allStaff);
+        setUsers(allUsers);
       } catch {}
     }
   };
 
   const loadBackendData = async () => {
     setLoadingData(true);
+    setIsAuthLoading(true);
     let currentRole: Role | null = null;
     const isPublicPath =
       typeof window !== "undefined" &&
@@ -908,10 +907,12 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
           // Muat notifikasi backend khusus untuk akun pengguna yang sedang login
           await refreshNotifications(roleCap, u.id);
         }
-      } catch {}
-
-      // Cek sesi selesai (berhasil maupun gagal): tandai authChecked agar UI tidak berkedip
-      setAuthChecked(true);
+      } catch {
+      } finally {
+        // Cek sesi selesai (berhasil maupun gagal): tandai authChecked & matikan isAuthLoading
+        setAuthChecked(true);
+        setIsAuthLoading(false);
+      }
 
       // 2. Muat data katalog publik (Dokter, Layanan, Jadwal, Profil Klinik)
       const [docsRes, svcsRes, schedsRes, clinicRes] = await Promise.all([
@@ -1120,7 +1121,7 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
   // Pengingat Kunjungan Otomatis: jika ada kunjungan aktif pada tanggal hari ini
   useEffect(() => {
     if (!initialized || visits.length === 0) return;
-    const todayStr = DEMO_DATE;
+    const todayStr = TODAY_DATE;
     const todayVisitsList = visits.filter(
       (v) =>
         v.date === todayStr &&
@@ -1476,51 +1477,6 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const sendDemoPushNotification = (customType?: NotificationType) => {
-    const type = customType || "ANTREAN_DIPANGGIL";
-    if (type === "ANTREAN_DIPANGGIL") {
-      addNotification({
-        targetRole: "Pasien",
-        targetUserId: patient.id,
-        type: "ANTREAN_DIPANGGIL",
-        title: "ANTREAN DIPANGGIL",
-        message: `Nomor antrean 01-001 (dr. Reyhan Adhitama - Poli Umum) sekarang dipanggil. Silakan menuju Ruang Periksa 1.`,
-        visitId: "KJ-20261026-001",
-        queueNumber: "01-001",
-        actionUrl: "detail",
-      });
-    } else if (type === "GILIRAN_MENDEKAT") {
-      addNotification({
-        targetRole: "Pasien",
-        targetUserId: patient.id,
-        type: "GILIRAN_MENDEKAT",
-        title: "GILIRAN MENDEKAT",
-        message:
-          "Satu pasien lagi sebelum nomor giliran Anda. Mohon bersiap di ruang tunggu.",
-        visitId: "KJ-20261026-001",
-        queueNumber: "01-001",
-        actionUrl: "detail",
-      });
-    } else if (type === "PENDAFTARAN_BARU") {
-      addNotification({
-        targetRole: "Petugas",
-        type: "PENDAFTARAN_BARU",
-        title: "PENDAFTARAN BARU",
-        message:
-          "Pasien baru mendaftar untuk konsultasi Poli Anak pada sesi jam 09.00 WIB.",
-        actionUrl: "antrean",
-      });
-    } else {
-      addNotification({
-        targetRole: "Semua",
-        type: "INFO",
-        title: "UJI COBA NOTIFIKASI",
-        message:
-          "Koneksi worker pengiriman notifikasi BullMQ + Redis terverifikasi aman dan responsif sesuai SRS.",
-      });
-    }
-  };
-
   const retryNotificationJob = (jobId: string) => {
     setNotificationJobs((prev) =>
       prev.map((j) =>
@@ -1590,7 +1546,7 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
         ? v.doctor === activeDoctorId
         : true,
   );
-  const todayVisits = scopedVisits.filter((v) => v.date === DEMO_DATE);
+  const todayVisits = scopedVisits.filter((v) => v.date === TODAY_DATE);
   const activeVisits = scopedVisits.filter(
     (v) => !["Selesai", "Dibatalkan", "Dilewati"].includes(v.queue),
   );
@@ -2018,9 +1974,6 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
       kontakDarurat: fullUser.kontakDarurat || "-",
       telepon: fullUser.telepon || "-",
     };
-    setCurrentUser(authUser);
-    setRole(userRole);
-    setPage("Dashboard");
     if (typeof window !== "undefined") {
       sessionStorage.setItem("sehatklinik_welcome_sent", "1");
     }
@@ -2050,12 +2003,22 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    // Segera muat notifikasi, data pasien/staf sesuai peran, dan kunjungan
+    // Segera muat notifikasi, data pasien/staf sesuai peran, dan kunjungan sebelum menyetel currentUser
     await Promise.all([
       refreshNotifications(userRole, fullUser.id),
       loadRoleSpecificData(userRole),
       fetchVisits(),
     ]);
+
+    setCurrentUser(authUser);
+    setAuthChecked(true);
+    const onAuthRoute =
+      typeof window !== "undefined" &&
+      ["/login", "/daftar"].some((p) => window.location.pathname === p);
+    if (!onAuthRoute) {
+      setRole(userRole);
+      setPage("Dashboard");
+    }
     return {
       success: true,
       message: `Selamat datang, ${authUser.name}!`,
@@ -2080,6 +2043,7 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    setIsAuthLoading(true);
     try {
       const res = await apiLogin({ email: cleanEmail, password });
       if (res.data?.user) {
@@ -2094,29 +2058,8 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
         success: false,
         message: authErr?.message || "Gagal terhubung ke server autentikasi",
       };
-    }
-  };
-
-  const loginCepat = async (
-    peran: "pasien" | "petugas" | "dokter" | "admin",
-  ): Promise<{ success: boolean; message: string; user?: ClinicUser }> => {
-    setNotifications([]);
-    setNotificationJobs([]);
-
-    try {
-      const res = await apiLoginCepat(peran);
-      if (res.data?.user) {
-        return await pasangSesiUser(res.data.user, res.data.user.email);
-      }
-      return {
-        success: false,
-        message: res.error?.message || "Gagal masuk lewat login cepat demo",
-      };
-    } catch (authErr: any) {
-      return {
-        success: false,
-        message: authErr?.message || "Gagal terhubung ke server autentikasi",
-      };
+    } finally {
+      setIsAuthLoading(false);
     }
   };
 
@@ -2188,7 +2131,6 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
         currentUser,
         setCurrentUser,
         login,
-        loginCepat,
         logout,
 
         clinic,
@@ -2209,7 +2151,6 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
         deleteNotification,
         clearAllNotifications,
         requestWebPushPermission,
-        sendDemoPushNotification,
         retryNotificationJob,
         refreshNotifications,
 
@@ -2258,6 +2199,7 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
         setBusy,
         loadingData,
         authChecked,
+        isAuthLoading,
         editingProfile,
         setEditingProfile,
 

@@ -231,13 +231,12 @@ body { font-family: var(--sk-font); color: var(--sk-ink); background: var(--sk-c
 .ws-app .badge.green,.ws-app .ws-quota,.web-quota.available { background: var(--sk-success-bg); color: var(--sk-success); }
 .ws-app .badge.orange { background: var(--sk-warning-bg); color: var(--sk-warning); }
 .ws-app .badge.red,.ws-app .ws-quota.full,.web-quota { background: var(--sk-danger-bg); color: var(--sk-danger); }
-.ws-app .notice,.ws-app .ws-demo-strip,.web-prototype-note {
+.ws-app .notice,.web-prototype-note {
   color: var(--sk-text);
   background: var(--sk-tint);
   border-color: var(--sk-line);
   border-radius: var(--sk-control-radius);
 }
-.ws-app .ws-demo-strip { background: var(--sk-surface); color: var(--sk-muted); }
 .ws-app .notice,.web-prototype-note { font-size: 12px; }
 .ws-app .steps { border-color: var(--sk-line); }
 .ws-app .steps .current { color: var(--sk-brand); }

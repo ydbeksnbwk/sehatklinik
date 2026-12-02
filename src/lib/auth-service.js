@@ -1,5 +1,5 @@
 // src/lib/auth-service.js
-// Layanan otentikasi bersama (DRY) untuk login standar & login cepat.
+// Layanan otentikasi untuk login standar.
 // K1, K5, K7, K9, PRD §8
 
 import { NextResponse } from "next/server";

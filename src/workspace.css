@@ -34,9 +34,6 @@
 .ws-app .stat-top { font-size: 12px; }
 .ws-app .stat-value { font-size: 34px; margin-top: 12px; }
 .ws-app .stat-bottom { font-size: 10px; min-height: 16px; }
-.ws-demo-strip { display: flex; align-items: center; gap: 9px; border: 1px solid #e2eaf8; color: #7186a5; background: #eff5fd; border-radius: 7px; padding: 11px 14px; font-size: 10px; line-height: 1.6; }
-.ws-demo-strip > svg { flex-shrink: 0; }
-.ws-demo-date { margin-left: auto; white-space: nowrap; font-size: 9px; letter-spacing: 1px; }
 .ws-preview-label { color: var(--ws-muted); font-size: 10px; }
 .ws-overview { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 22px; margin-bottom: 24px; align-items: start; }
 .ws-operational { grid-template-columns: minmax(0, 2.4fr) minmax(270px, 1fr); }
@@ -190,8 +187,7 @@
 }
 @media (max-width: 650px) {
   .ws-app .sidebar { width: 242px; }
-  .ws-demo-strip { font-size: 9.5px; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 10px 14px; }
-  .ws-demo-date,.ws-preview-label { display: none; }
+  .ws-preview-label { display: none; }
   .ws-app .topbar { padding-inline: 14px; min-height: 60px; }
   .ws-app .topbar-user > div { display: none; }
   .ws-app .content { padding: 14px; }

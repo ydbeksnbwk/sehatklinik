@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
 import { useClinic, type ClinicUser } from "../context/ClinicContext";
 import PublicSite from "./PublicSite";
 import BrandArtwork from "./BrandArtwork";
@@ -34,7 +35,7 @@ import {
   type PekerjaanNotifikasiItem,
 } from "../utils/api";
 import {
-  DEMO_DATE,
+  TODAY_DATE,
   remaining,
   dateLabel,
   queueLabel,
@@ -152,6 +153,7 @@ export default function ClinicWorkspace({
   initialRole,
   initialDetailId,
 }: Props) {
+  const router = useRouter();
   const clinicContext = useClinic();
   const {
     role,
@@ -215,6 +217,7 @@ export default function ClinicWorkspace({
     dataError,
     reloadAllData,
     authChecked,
+    isAuthLoading,
     editingProfile,
     setEditingProfile,
     unreadCount,
@@ -226,7 +229,6 @@ export default function ClinicWorkspace({
     requestWebPushPermission,
     notificationJobs,
     retryNotificationJob,
-    sendDemoPushNotification,
     transition,
     submitBooking,
     saveExamination,
@@ -319,8 +321,24 @@ export default function ClinicWorkspace({
 
   const showAuthModal =
     mounted &&
+    authChecked &&
+    !isAuthLoading &&
     isStaffRole &&
     (!currentUser || currentUser.role !== initialRole);
+
+  useEffect(() => {
+    if (!authChecked || isAuthLoading) return;
+    if (
+      initialRole &&
+      initialRole !== "Publik" &&
+      !isStaffRole &&
+      !currentUser &&
+      typeof window !== "undefined"
+    ) {
+      const target = `${window.location.pathname}${window.location.search}`;
+      router.replace(`/login?redirect=${encodeURIComponent(target)}`);
+    }
+  }, [authChecked, isAuthLoading, initialRole, isStaffRole, currentUser, router]);
 
   useEffect(() => {
     const userRole =
@@ -689,7 +707,7 @@ export default function ClinicWorkspace({
     }
     return true;
   });
-  const today = scoped.filter((v) => v.date === DEMO_DATE);
+  const today = scoped.filter((v) => v.date === TODAY_DATE);
   const active = scoped.filter(
     (v) => !["Selesai", "Dibatalkan", "Dilewati"].includes(v.queue),
   );
@@ -1446,7 +1464,7 @@ export default function ClinicWorkspace({
     );
   };
   const schedulePanel = (() => {
-    const targetDate = booking?.date || DEMO_DATE;
+    const targetDate = booking?.date || TODAY_DATE;
     const targetDay = new Date(`${targetDate}T12:00:00`).getDay();
 
     // Ambil jadwal aktif pada hari target
@@ -1502,7 +1520,10 @@ export default function ClinicWorkspace({
 
               return (
                 <div className="ws-session" key={doctorId}>
-                  <GenderAvatar name={doctorName(doctorId)} />
+                  <GenderAvatar
+                    name={doctorName(doctorId)}
+                    photoUrl={doctors.find((d) => d.id === doctorId)?.photoUrl}
+                  />
                   <div>
                     <b>{doctorName(doctorId)}</b>
                     <small>{timeLabels}</small>
@@ -2095,7 +2116,7 @@ export default function ClinicWorkspace({
                   <input
                     type="date"
                     required
-                    min={DEMO_DATE}
+                    min={TODAY_DATE}
                     value={booking.date}
                     onChange={(e) =>
                       setBooking({
@@ -2144,8 +2165,8 @@ export default function ClinicWorkspace({
                     s.day === new Date(`${booking.date}T12:00:00`).getDay(),
                 ) && (
                   <div className="notice">
-                    Tidak ada sesi pada tanggal ini. Jadwal demo tersedia setiap
-                    Senin.
+                    Tidak ada sesi pada tanggal ini. Silakan pilih hari lain
+                    sesuai jadwal praktik dokter.
                   </div>
                 )}
                 <div className="notice">
@@ -2411,6 +2432,7 @@ export default function ClinicWorkspace({
 
         if (jamMulai >= jamSelesai) {
           setError("Jam selesai harus setelah jam mulai.");
+          setBusy(false);
           return;
         }
         if (
@@ -2426,6 +2448,7 @@ export default function ClinicWorkspace({
           )
         ) {
           setError("Jadwal bentrok dengan sesi aktif dokter yang sama.");
+          setBusy(false);
           return;
         }
         (async () => {
@@ -2444,6 +2467,25 @@ export default function ClinicWorkspace({
                 aktif: active,
               });
               if (res.error) throw new Error(res.error.message);
+              const saved = res.data;
+              setSchedules((prev) =>
+                prev.map((s) =>
+                  s.id === editor.id
+                    ? {
+                        ...s,
+                        day: saved?.hari ?? hari,
+                        start: saved?.jamMulai
+                          ? String(saved.jamMulai).slice(0, 5)
+                          : jamMulai,
+                        end: saved?.jamSelesai
+                          ? String(saved.jamSelesai).slice(0, 5)
+                          : jamSelesai,
+                        quota: saved?.kuota ?? kuota,
+                        active: saved?.aktif ?? active,
+                      }
+                    : s,
+                ),
+              );
             } else {
               const res = await apiAdminTambahJadwal({
                 dokterId: doctorId,
@@ -2453,24 +2495,27 @@ export default function ClinicWorkspace({
                 kuota,
               });
               if (res.error) throw new Error(res.error.message);
-            }
-            const updated = await apiGetJadwal();
-            if (updated.data) {
-              setSchedules(
-                updated.data.map((sch: any) => ({
-                  id: sch.id,
-                  doctor: sch.dokterId || sch.dokter_id,
-                  day: sch.hari,
-                  start: sch.jamMulai
-                    ? String(sch.jamMulai).slice(0, 5)
-                    : "08:00",
-                  end: sch.jamSelesai
-                    ? String(sch.jamSelesai).slice(0, 5)
-                    : "12:00",
-                  quota: sch.kuota || 10,
-                  active: sch.aktif ?? true,
-                })),
-              );
+              const created = res.data;
+              if (created?.id) {
+                const newSched: Schedule = {
+                  id: created.id,
+                  doctor: created.dokterId || created.dokter_id || doctorId,
+                  day: created.hari ?? hari,
+                  start: created.jamMulai
+                    ? String(created.jamMulai).slice(0, 5)
+                    : jamMulai,
+                  end: created.jamSelesai
+                    ? String(created.jamSelesai).slice(0, 5)
+                    : jamSelesai,
+                  quota: created.kuota ?? kuota,
+                  active: created.aktif ?? true,
+                };
+                setSchedules((prev) =>
+                  prev.some((s) => s.id === newSched.id)
+                    ? prev.map((s) => (s.id === newSched.id ? newSched : s))
+                    : [...prev, newSched],
+                );
+              }
             }
             setEditor(null);
             setError("");
@@ -3180,8 +3225,9 @@ export default function ClinicWorkspace({
           groupedByDoc.set(s.doctor, list);
         }
       }
-      const doctorRows = Array.from(groupedByDoc.entries()).map(
-        ([doctorId, docSchedules]) => {
+      const doctorRows = Array.from(groupedByDoc.entries())
+        .filter(([doctorId]) => doctors.some((d) => d.id === doctorId))
+        .map(([doctorId, docSchedules]) => {
           const sorted = [...docSchedules].sort((a, b) => {
             const dDiff = dayOrder.indexOf(a.day) - dayOrder.indexOf(b.day);
             return dDiff !== 0 ? dDiff : a.start.localeCompare(b.start);
@@ -3197,22 +3243,21 @@ export default function ClinicWorkspace({
             minQuota === maxQuota
               ? `${minQuota} pasien`
               : `${minQuota}–${maxQuota} pasien`;
-          const mondaySessions = sorted.filter((s) => s.day === 1);
           const activeCount = sorted.filter((s) => s.active).length;
           const primarySched =
-            mondaySessions[0] || sorted.find((s) => s.active) || sorted[0];
+            sorted.find((s) => s.day === 1) ||
+            sorted.find((s) => s.active) ||
+            sorted[0];
           return {
             doctorId,
             docObj,
             sorted,
             uniqueTimes,
             quotaText,
-            mondaySessions,
             activeCount,
             primarySched,
           };
-        },
-      );
+        });
       const filteredDoctorRows = doctorRows.filter((row) => {
         const docTitle =
           `${doctorName(row.doctorId)} ${row.docObj?.specialty || ""}`.toLowerCase();
@@ -3229,7 +3274,7 @@ export default function ClinicWorkspace({
       } = paginateList(filteredDoctorRows, 6);
 
       return (
-        <section className="panel">
+        <section className="panel" key="panel-jadwal-praktik">
           <div className="panel-heading">
             <div>
               <h3>
@@ -3277,7 +3322,7 @@ export default function ClinicWorkspace({
             </div>
           </div>
           <div className="table-scroll ws-spaced-table">
-            <table>
+            <table key="table-jadwal-praktik">
               <thead>
                 <tr>
                   {[
@@ -3285,7 +3330,6 @@ export default function ClinicWorkspace({
                     "Hari praktik",
                     "Jam praktik",
                     "Kuota / sesi",
-                    "Sisa hari demo",
                     "Status",
                     "Aksi",
                   ].map((s) => (
@@ -3297,7 +3341,7 @@ export default function ClinicWorkspace({
                 {loadingData
                   ? Array.from({ length: 4 }, (_, idx) => (
                       <tr key={`jadwal-skel-${idx}`}>
-                        <td colSpan={7}>
+                        <td colSpan={6}>
                           <div className="ws-skeleton ws-skeleton-line" />
                         </td>
                       </tr>
@@ -3309,7 +3353,6 @@ export default function ClinicWorkspace({
                         sorted,
                         uniqueTimes,
                         quotaText,
-                        mondaySessions,
                         activeCount,
                         primarySched,
                       }) => (
@@ -3344,15 +3387,6 @@ export default function ClinicWorkspace({
                             ))}
                           </td>
                           <td>{quotaText}</td>
-                          <td>
-                            {mondaySessions.length > 0
-                              ? `${mondaySessions.reduce(
-                                  (sum, s) =>
-                                    sum + remaining(s, DEMO_DATE, visits),
-                                  0,
-                                )} tersisa`
-                              : "—"}
-                          </td>
                           <td>
                             <Badge
                               text={activeCount > 0 ? "Aktif" : "Nonaktif"}
@@ -3405,14 +3439,14 @@ export default function ClinicWorkspace({
         maxPage,
       } = paginateList(filteredUsers, 6);
       return (
-        <section className="panel">
+        <section className="panel" key="panel-manajemen-pengguna">
           <div className="panel-heading">
             <div>
               <h3>
                 Akun & peran pengguna{" "}
                 <span className="count">{filteredUsers.length} akun</span>
               </h3>
-              <p>Akun staf dibuat oleh admin. Pasien mendaftar mandiri.</p>
+              <p>Kelola akun Admin, Dokter, Petugas/Staf, dan Pasien terdaftar.</p>
             </div>
             <button className="primary" onClick={() => showEditor("Pengguna")}>
               <Icon name="plus" size={16} />
@@ -3445,6 +3479,7 @@ export default function ClinicWorkspace({
                 <option value="Admin">Admin</option>
                 <option value="Petugas">Petugas</option>
                 <option value="Dokter">Dokter</option>
+                <option value="Pasien">Pasien</option>
               </select>
               <select
                 aria-label="Filter status pengguna"
@@ -3461,7 +3496,7 @@ export default function ClinicWorkspace({
             </div>
           </div>
           <div className="table-scroll ws-spaced-table">
-            <table>
+            <table key="table-manajemen-pengguna">
               <thead>
                 <tr>
                   <th>Nama</th>
@@ -3480,12 +3515,12 @@ export default function ClinicWorkspace({
                         </td>
                       </tr>
                     ))
-                  : pagedUsers.map((u) => {
+                  : pagedUsers.map((u, idx) => {
                       const isProtected =
                         u.email === "rina@sehatklinik.id" ||
                         (currentUser?.email && u.email === currentUser.email);
                       return (
-                        <tr key={u.email}>
+                        <tr key={u.id || `${u.email}-${idx}`}>
                           <td>
                             <b>{u.name}</b>
                           </td>
@@ -3513,15 +3548,16 @@ export default function ClinicWorkspace({
                                       pageSize: 100,
                                     });
                                     if (refUsers.data) {
-                                      const staffRoles = new Set([
+                                      const validRoles = new Set([
                                         "admin",
                                         "petugas",
                                         "dokter",
+                                        "pasien",
                                       ]);
                                       setUsers(
                                         refUsers.data
                                           .filter((r: any) =>
-                                            staffRoles.has(
+                                            validRoles.has(
                                               String(r.role || "").toLowerCase(),
                                             ),
                                           )
@@ -4452,7 +4488,12 @@ export default function ClinicWorkspace({
       </>
     );
   };
-  if (!authChecked) {
+  if (
+    !authChecked ||
+    (isAuthLoading && initialRole !== "Publik") ||
+    (initialRole && initialRole !== "Publik" && role === "Publik") ||
+    (initialRole && initialRole !== "Publik" && !isStaffRole && !currentUser)
+  ) {
     return (
       <div className="app ws-app">
         <div className="content">
@@ -4552,7 +4593,7 @@ export default function ClinicWorkspace({
       </div>
     );
   }
-  if (role === "Publik")
+  if (role === "Publik" || initialRole === "Publik")
     return (
       <PublicSite
         Icon={Icon}
@@ -4600,6 +4641,7 @@ export default function ClinicWorkspace({
       if (res.user) {
         if (res.user.role === initialRole) {
           setModalError("");
+          router.refresh();
           notify(
             `Selamat datang, ${res.user.name}! Anda berhasil masuk sebagai ${res.user.role}.`,
           );
@@ -4729,6 +4771,7 @@ export default function ClinicWorkspace({
               <div className="profile">
                 <GenderAvatar
                   gender={role === "Pasien" ? patient.gender : undefined}
+                  photoUrl={role === "Dokter" ? activeDoctor?.photoUrl : undefined}
                   name={
                     currentUser?.name ||
                     (role === "Pasien"
@@ -5338,7 +5381,7 @@ export default function ClinicWorkspace({
                           name="birth"
                           required
                           type="date"
-                          max={DEMO_DATE}
+                          max={TODAY_DATE}
                           defaultValue={editPatient?.birth}
                         />
                       </Field>
@@ -5508,7 +5551,11 @@ export default function ClinicWorkspace({
                 {editor.type === "Jadwal" && (
                   <>
                     <Field label="Dokter">
-                      <select name="doctor" defaultValue={editSchedule?.doctor}>
+                      <select
+                        name="doctor"
+                        defaultValue={editSchedule?.doctor}
+                        disabled={Boolean(editor.id)}
+                      >
                         {doctors
                           .filter(
                             (d) => d.active || d.id === editSchedule?.doctor,
@@ -5521,7 +5568,30 @@ export default function ClinicWorkspace({
                       </select>
                     </Field>
                     <Field label="Hari praktik">
-                      <select name="day" defaultValue={editSchedule?.day ?? 1}>
+                      <select
+                        name="day"
+                        key={editSchedule?.id || "new-day"}
+                        defaultValue={editSchedule?.day ?? 1}
+                        onChange={(e) => {
+                          const targetDay = Number(e.target.value);
+                          const currentDoctor = editSchedule?.doctor || (document.querySelector('select[name="doctor"]') as HTMLSelectElement)?.value;
+                          if (!currentDoctor) return;
+                          const existingOnDay = schedules.find(
+                            (s) =>
+                              s.doctor === currentDoctor &&
+                              s.day === targetDay,
+                          );
+                          if (existingOnDay) {
+                            if (existingOnDay.id !== editor?.id) {
+                              showEditor("Jadwal", existingOnDay.id);
+                            }
+                          } else if (editor?.id) {
+                            // Beralih ke mode tambah jadwal baru untuk hari ini agar jadwal hari lama tidak hilang
+                            setEditor({ type: "Jadwal" });
+                            setError("");
+                          }
+                        }}
+                      >
                         {[
                           "Minggu",
                           "Senin",

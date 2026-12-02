@@ -1,6 +1,6 @@
 import { getTodayISODate } from "./lib/date"
 
-export const DEMO_DATE = getTodayISODate()
+export const TODAY_DATE = getTodayISODate()
 export type Role = "Publik" | "Pasien" | "Petugas" | "Dokter" | "Admin"
 export type QueueStatus = "Menunggu" | "Dipanggil" | "Sedang Diperiksa" | "Selesai" | "Dilewati" | "Dibatalkan"
 export type VisitStatus = "Terdaftar" | "Hadir" | "Selesai" | "Dibatalkan"

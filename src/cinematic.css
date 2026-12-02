@@ -223,7 +223,6 @@
 .ws-app .topbar { background: #ffffff70; border-bottom: 1px solid #ffffffb3; backdrop-filter: blur(20px); }
 .ws-app .workspace { background: #ffffff65; border-color: #ffffffa6; }
 .ws-app .content { padding-top: 22px; }
-.ws-app .ws-demo-strip { background: #ffffff65; border: 1px solid #ffffffa1; backdrop-filter: blur(10px); font-size: 10px; }
 .ws-app .page-heading { position: relative; isolation: isolate; min-height: 224px; padding: 36px; margin-block: 24px 28px; border-radius: var(--cinema-curve); border: 1px solid var(--cinema-edge); background: linear-gradient(120deg, #ffffffb0, #ffffff40); box-shadow: var(--cinema-shadow); overflow: hidden; align-items: center; }
 .ws-app .page-heading > div:not(.cinema-workspace-art) { position: relative; z-index: 1; }
 .ws-app .page-heading > div:nth-child(2) { max-width: 68%; }

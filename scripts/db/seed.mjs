@@ -1,6 +1,9 @@
 // Seed database idempoten terstandar untuk demonstrasi & pengujian klinis.
 
 import pg from "pg";
+import { createClient } from "@supabase/supabase-js";
+
+const SEED_PASSWORD = process.env.SEED_PASSWORD || "Klinik2026!";
 
 // 1. Penanda Keamanan Produksi (Wajib SEED_ALLOW=1)
 if (process.env.SEED_ALLOW !== "1") {
@@ -186,9 +189,20 @@ async function main() {
     );
 
     // -------------------------------------------------------------------------
-    // B. AKUN UJI & PROFILES (1 Admin, 1 Petugas, 2 Dokter, 2 Pasien)
+    // B. AKUN UJI & PROFILES (1 Admin, 1 Petugas, 5 Dokter, 5 Pasien)
     // -------------------------------------------------------------------------
-    console.log("[2] Memastikan 6 akun uji peran di profiles & auth.users...");
+    console.log("[2] Membersihkan duplikat & memastikan 12 akun uji peran di profiles & auth.users...");
+
+    // Bersihkan duplikat akun dr. Reyhan Adhitama lama (d0000000-0000-0000-0000-000000000001)
+    const oldReyhanProfileId = "d0000000-0000-0000-0000-000000000001";
+    const primaryReyhanProfileId = "16546208-3e50-4765-82ea-c38eebd434ed";
+    await client.query(`UPDATE dokter SET profile_id = $1 WHERE profile_id = $2`, [primaryReyhanProfileId, oldReyhanProfileId]);
+    await client.query(`UPDATE pasien SET profile_id = $1 WHERE profile_id = $2`, [primaryReyhanProfileId, oldReyhanProfileId]);
+    await client.query(`UPDATE notifikasi SET profile_id = $1 WHERE profile_id = $2`, [primaryReyhanProfileId, oldReyhanProfileId]);
+    await client.query(`UPDATE push_subscriptions SET profile_id = $1 WHERE profile_id = $2`, [primaryReyhanProfileId, oldReyhanProfileId]);
+    await client.query(`DELETE FROM profiles WHERE id = $1`, [oldReyhanProfileId]);
+    await client.query(`DELETE FROM auth.users WHERE id = $1`, [oldReyhanProfileId]);
+
     const akunList = [
       {
         id: "a0000000-0000-0000-0000-000000000001",
@@ -219,6 +233,27 @@ async function main() {
         role: "dokter",
       },
       {
+        id: "d0000000-0000-0000-0000-000000000003",
+        email: "raka.mahendra@gmail.com",
+        nama: "dr. Raka Mahendra, Sp.A",
+        telepon: "+6281200000011",
+        role: "dokter",
+      },
+      {
+        id: "d0000000-0000-0000-0000-000000000004",
+        email: "annisa.fadhilla@gmail.com",
+        nama: "dr. Annisa Fadhilla, Sp.OG",
+        telepon: "+6281200000012",
+        role: "dokter",
+      },
+      {
+        id: "d0000000-0000-0000-0000-000000000005",
+        email: "alea.prameswari@gmail.com",
+        nama: "dr. Alea Prameswari, Sp.GK",
+        telepon: "+6281200000013",
+        role: "dokter",
+      },
+      {
         id: "b0000000-0000-0000-0000-000000000001",
         email: "ani.wulandari@gmail.com",
         nama: "Ani Wulandari",
@@ -227,25 +262,91 @@ async function main() {
       },
       {
         id: "b0000000-0000-0000-0000-000000000002",
-        email: "budi.santoso@gmail.com",
+        email: "bagas.saputra@gmail.com",
         nama: "Bagas Saputra",
         telepon: "+6281200000006",
         role: "pasien",
       },
+      {
+        id: "b0000000-0000-0000-0000-000000000003",
+        email: "citra.lestari@gmail.com",
+        nama: "Citra Lestari",
+        telepon: "+6281200000010",
+        role: "pasien",
+      },
+      {
+        id: "b0000000-0000-0000-0000-000000000004",
+        email: "dewi.anggraini@gmail.com",
+        nama: "Dewi Anggraini",
+        telepon: "+6281200000007",
+        role: "pasien",
+      },
+      {
+        id: "b0000000-0000-0000-0000-000000000005",
+        email: "eko.prasetyo@gmail.com",
+        nama: "Eko Prasetyo",
+        telepon: "+6281200000008",
+        role: "pasien",
+      },
     ];
 
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseAdminClient =
+      supabaseUrl && supabaseServiceKey
+        ? createClient(supabaseUrl, supabaseServiceKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          })
+        : null;
+
     for (const a of akunList) {
-      await client.query(
-        `
-        UPDATE auth.users
-        SET
-          raw_app_meta_data = jsonb_set(COALESCE(raw_app_meta_data, '{}'::jsonb), '{role}', to_jsonb($2::text)),
-          raw_user_meta_data = jsonb_set(COALESCE(raw_user_meta_data, '{}'::jsonb), '{nama}', to_jsonb($3::text))
-        WHERE id = $1
-        `,
-        [a.id, a.role, a.nama]
+      const existingAuth = await client.query(
+        `SELECT id FROM auth.users WHERE id = $1 OR email = $2 LIMIT 1`,
+        [a.id, a.email]
       );
 
+      if (existingAuth.rows.length === 0) {
+        if (!supabaseAdminClient) {
+          throw new Error(
+            `Akun ${a.email} belum ada di auth.users dan SUPABASE_SERVICE_ROLE_KEY tidak tersedia untuk membuatnya.`
+          );
+        }
+        const { error: createErr } = await supabaseAdminClient.auth.admin.createUser({
+          id: a.id,
+          email: a.email,
+          password: SEED_PASSWORD,
+          email_confirm: true,
+          user_metadata: { nama: a.nama },
+          app_metadata: { role: a.role },
+        });
+        if (createErr) {
+          throw new Error(`Gagal membuat akun auth ${a.email}: ${createErr.message}`);
+        }
+      } else {
+        const authId = existingAuth.rows[0].id;
+        if (supabaseAdminClient) {
+          await supabaseAdminClient.auth.admin.updateUserById(authId, {
+            email: a.email,
+            password: SEED_PASSWORD,
+            email_confirm: true,
+            user_metadata: { nama: a.nama },
+            app_metadata: { role: a.role },
+          });
+        }
+        await client.query(
+          `
+          UPDATE auth.users
+          SET
+            email = $2,
+            raw_app_meta_data = jsonb_set(COALESCE(raw_app_meta_data, '{}'::jsonb), '{role}', to_jsonb($3::text)),
+            raw_user_meta_data = jsonb_set(COALESCE(raw_user_meta_data, '{}'::jsonb), '{nama}', to_jsonb($4::text))
+          WHERE id = $1
+          `,
+          [authId, a.email, a.role, a.nama]
+        );
+      }
+
+      const targetId = existingAuth.rows[0]?.id || a.id;
       await client.query(
         `
         INSERT INTO profiles (id, nama, telepon, role, status_aktif)
@@ -256,7 +357,7 @@ async function main() {
           role = EXCLUDED.role,
           status_aktif = true
         `,
-        [a.id, a.nama, a.telepon, a.role]
+        [targetId, a.nama, a.telepon, a.role]
       );
     }
 
@@ -284,6 +385,13 @@ async function main() {
       }
     }
 
+    const dokterStorageBucket = "foto-dokter";
+    const buildDokterFotoUrl = (fileName) => {
+      if (!supabaseUrl) return fileName;
+      const base = supabaseUrl.replace(/\/+$/, "");
+      return `${base}/storage/v1/object/public/${dokterStorageBucket}/${fileName}`;
+    };
+
     const dokterList = [
       {
         id: primaryReyhanDokterId,
@@ -291,7 +399,7 @@ async function main() {
         nama: "dr. Reyhan Adhitama",
         spesialisasi: "Dokter Umum",
         noSip: "SIP-2026-0001",
-        fotoPath: "dokter/reyhan.png",
+        fotoPath: buildDokterFotoUrl("reyhan.png"),
         deskripsi: "Dokter umum berpengalaman lebih dari 8 tahun dalam pelayanan medis primer keluarga.",
         aktif: true,
         detail: {
@@ -317,7 +425,7 @@ async function main() {
         nama: "drg. Nadira Kirana",
         spesialisasi: "Dokter Gigi",
         noSip: "SIP-2026-0002",
-        fotoPath: "dokter/nadira.png",
+        fotoPath: buildDokterFotoUrl("nadira.png"),
         deskripsi: "Dokter gigi spesialis konservasi dan estetik gigi keluarga.",
         aktif: true,
         detail: {
@@ -342,7 +450,7 @@ async function main() {
         nama: "dr. Raka Mahendra, Sp.A",
         spesialisasi: "Spesialis Anak",
         noSip: "SIP-2026-0003",
-        fotoPath: "dokter/raka.png",
+        fotoPath: buildDokterFotoUrl("raka.png"),
         deskripsi: "Dokter spesialis anak dengan fokus tumbuh kembang dan imunisasi pediatrik.",
         aktif: true,
         detail: {
@@ -367,7 +475,7 @@ async function main() {
         nama: "dr. Annisa Fadhilla, Sp.OG",
         spesialisasi: "Spesialis Kebidanan & Kandungan",
         noSip: "SIP-2026-0004",
-        fotoPath: "dokter/annisa.png",
+        fotoPath: buildDokterFotoUrl("annisa.png"),
         deskripsi: "Spesialis obstetri dan ginekologi dengan keahlian perawatan antenatal komprehensif.",
         aktif: true,
         detail: {
@@ -392,7 +500,7 @@ async function main() {
         nama: "dr. Alea Prameswari, Sp.GK",
         spesialisasi: "Spesialis Gizi Klinis",
         noSip: "SIP-2026-0005",
-        fotoPath: "dokter/alea.png",
+        fotoPath: buildDokterFotoUrl("alea.png"),
         deskripsi: "Dokter spesialis gizi klinis untuk penanganan diet metabolik dan nutrisi klinis.",
         aktif: true,
         detail: {
@@ -663,9 +771,9 @@ async function main() {
     }
 
     // -------------------------------------------------------------------------
-    // E. PASIEN (5+ Pasien: 2 Berakun, 4 Walk-in)
+    // E. PASIEN (6 Pasien: 5 Berakun, 1 Walk-in)
     // -------------------------------------------------------------------------
-    console.log("[5] Memeriksa data 6 pasien (2 berakun, 4 walk-in)...");
+    console.log("[5] Memeriksa data 6 pasien (5 berakun, 1 walk-in)...");
     const pasienList = [
       {
         id: "a1506570-a6a9-4df8-8c86-51adef93858a",
@@ -693,7 +801,7 @@ async function main() {
       },
       {
         id: "47336add-e5a4-4d4f-87a0-5d56d58b13be",
-        profileId: null, // Walk-in
+        profileId: "b0000000-0000-0000-0000-000000000003",
         noRm: "RM-000003",
         nama: "Citra Lestari",
         nik: "3374019999000003",
@@ -705,7 +813,7 @@ async function main() {
       },
       {
         id: "d1c0cb92-d1cc-483b-8e8b-f36f4e47f4ab",
-        profileId: null, // Walk-in
+        profileId: "b0000000-0000-0000-0000-000000000004",
         noRm: "RM-000004",
         nama: "Dewi Anggraini",
         nik: "3374019999000004",
@@ -717,7 +825,7 @@ async function main() {
       },
       {
         id: "40fd490e-8fda-48a2-91b1-1aef5e8d18c1",
-        profileId: null, // Walk-in
+        profileId: "b0000000-0000-0000-0000-000000000005",
         noRm: "RM-000005",
         nama: "Eko Prasetyo",
         nik: "3374019999000005",

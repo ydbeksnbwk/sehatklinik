@@ -8,11 +8,12 @@ import Icon from "@/components/Icon"
 
 export default function DaftarPage() {
   const router = useRouter()
-  const { currentUser, role } = useClinic()
+  const { currentUser, role, authChecked, isAuthLoading } = useClinic()
 
   const activeRole = currentUser?.role || (role !== "Publik" ? role : null)
 
   useEffect(() => {
+    if (!authChecked || isAuthLoading) return
     if (activeRole && activeRole !== "Publik") {
       const roleRoutes: Record<string, string> = {
         Admin: "/admin",
@@ -26,12 +27,13 @@ export default function DaftarPage() {
         redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
           ? redirectParam
           : roleRoutes[activeRole] || "/pasien"
+      router.refresh()
       router.replace(dest)
     }
-  }, [activeRole, router])
+  }, [activeRole, authChecked, isAuthLoading, router])
 
   // Jangan render halaman registrasi publik jika pengguna sudah memiliki peran aktif agar tidak flicker/mental ke '/'
-  if (activeRole && activeRole !== "Publik") {
+  if (authChecked && !isAuthLoading && activeRole && activeRole !== "Publik") {
     return (
       <div
         style={{

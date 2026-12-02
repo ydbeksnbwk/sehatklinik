@@ -1,5 +1,7 @@
 "use client"
 
+import { useState } from "react"
+
 const FEMALE_NAME_TOKENS = [
   "nadia",
   "nadira",
@@ -73,6 +75,7 @@ export function isFemaleGender(
 type GenderAvatarProps = {
   gender?: string | null
   name?: string | null
+  photoUrl?: string | null
   size?: "sm" | "large"
   className?: string
   alt?: string
@@ -81,16 +84,21 @@ type GenderAvatarProps = {
 export default function GenderAvatar({
   gender,
   name,
+  photoUrl,
   size = "sm",
   className = "",
   alt,
 }: GenderAvatarProps) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const female = isFemaleGender(gender, name)
-  const src = female ? "/images/avatar-female.jpg" : "/images/avatar-male.jpg"
+  const fallbackSrc = female ? "/images/avatar-female.jpg" : "/images/avatar-male.jpg"
+  const trimmedPhotoUrl = typeof photoUrl === "string" ? photoUrl.trim() : ""
+  const usePhoto = Boolean(trimmedPhotoUrl && failedUrl !== trimmedPhotoUrl)
+  const src = usePhoto ? trimmedPhotoUrl : fallbackSrc
   const classes = [
     "avatar",
     size === "large" ? "large" : "",
-    "avatar-illustrated",
+    usePhoto ? "" : "avatar-illustrated",
     className,
   ]
     .filter(Boolean)
@@ -102,6 +110,7 @@ export default function GenderAvatar({
         src={src}
         alt={alt || `Foto profil ${name || (female ? "Perempuan" : "Laki-laki")}`}
         className="avatar-img"
+        onError={usePhoto ? () => setFailedUrl(trimmedPhotoUrl) : undefined}
       />
     </span>
   )
