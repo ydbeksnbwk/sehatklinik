@@ -1,185 +1,147 @@
-# Sistem Informasi Klinik Kesehatan (Klinik Tim 7)
+# SehatKlinik — Sistem Informasi Manajemen Layanan dan Antrean Klinik
 
-Aplikasi web Sistem Informasi Manajemen Klinik Kesehatan berbasis **Next.js 15 (App Router, React 19, TypeScript & JavaScript Route Handlers)** dengan arsitektur validasi tiga lapis, otorisasi ketat berbasis sesi cookie HttpOnly, transaksi database Drizzle ORM + PostgreSQL (Supabase), serta notifikasi nyata Web Push VAPID dengan background worker BullMQ + Redis.
-
----
-
-## 📋 Prasyarat Sistem
-
-Sebelum memulai instalasi, pastikan lingkungan pengembangan telah memenuhi prasyarat berikut:
-- **Node.js**: Versi `20.x` atau lebih baru (`node -v`).
-- **NPM**: Versi `10.x` atau lebih baru (`npm -v`).
-- **PostgreSQL**: Instance PostgreSQL 15+ (disarankan menggunakan [Supabase](https://supabase.com/)).
-- **Redis** (Opsional untuk development, wajib untuk Web Push Worker): Instance Redis 6+ lokal (Docker / Memurai) atau cloud ([Upstash Redis](https://upstash.com/)).
+**SehatKlinik** adalah aplikasi web *full-stack* berbasis **Next.js 15 (App Router)**, **PostgreSQL (Supabase)**, **Drizzle ORM**, **Row-Level Security (RLS)**, dan **Web Push Notification (BullMQ / Outbox Worker)** untuk mengelola pendaftaran kunjungan pasien, antrean poli secara *real-time*, pencatatan rekam pemeriksaan medis, serta administrasi operasional klinik.
 
 ---
 
-## 🚀 Panduan Instalasi dari Git Clone
+## 1. Arsitektur dan Keamanan Sistem
 
-### 1. Klon Repositori
-```bash
-git clone https://github.com/username/sehatklinik.git
-cd sehatklinik
+- **Kontrol Akses Berbasis Peran (RBAC) & Row-Level Security (RLS)**: Pemisahan hak akses ketat untuk empat peran utama (`Admin`, `Petugas`, `Dokter`, dan `Pasien`) yang divalidasi pada lapisan middleware/route handler maupun langsung pada tingkat kebijakan baris basis data PostgreSQL (`denganRls`).
+- **Autentikasi Sesi Standar**: Menggunakan mekanisme masuk berbasis kredensial email dan kata sandi (`POST /api/auth/login`), registrasi mandiri pasien (`POST /api/auth/daftar`), serta manajemen token sesi (`me`, `refresh`, `logout`) tanpa celah bypass login demo pada lingkungan produksi.
+- **Arsitektur Fail-Open Ber-log**: Apabila koneksi Redis belum tersedia atau terputus, seluruh transaksi bisnis utama tetap berjalan normal secara *fail-open*—pembatasan laju (*rate limiting*) otomatis beralih ke cache memori lokal dan antrean notifikasi tersimpan aman di dalam tabel outbox PostgreSQL untuk diproses ulang oleh *worker*.
+
+---
+
+## 2. Ringkasan Fitur Berdasarkan Peran
+
+| Peran | Cakupan Fungsionalitas Utama |
+| :--- | :--- |
+| **Publik** | Menampilkan profil klinik, katalog layanan poli, jadwal praktik dokter aktif, peta lokasi klinik interaktif (Leaflet), serta pendaftaran akun pasien baru. |
+| **Pasien** | Pendaftaran kunjungan mandiri sesuai kuota dan hari praktik dokter, pemantauan status nomor antrean, riwayat pemeriksaan medis, serta pusat notifikasi interaktif (tandai dibaca, hapus satuan, dan hapus semua notifikasi) dengan dukungan notifikasi peramban (*Web Push*). |
+| **Petugas** | Pendaftaran pasien *walk-in*, verifikasi kedatangan, pengelolaan transisi status antrean (`Menunggu` -> `Dipanggil` -> `Diperiksa` -> `Selesai` / `Dibatalkan`), serta koreksi data identitas pasien. |
+| **Dokter** | Pemantauan daftar antrean pasien sesuai jadwal praktik dokter yang bersangkutan serta pengisian hasil pemeriksaan klinis (keluhan, diagnosis, tindakan, dan resep). |
+| **Administrator** | Pengelolaan master data dokter, layanan klinik, jadwal praktik (dilengkapi validasi bentrok jam praktik dan sinkronisasi hari), manajemen akun pengguna internal, rekapitulasi laporan kunjungan beserta ekspor Excel (`.xlsx`), serta pemantauan antrean tugas Web Push (`Pekerjaan Notifikasi`). |
+
+---
+
+## 3. Tumpukan Teknologi (*Tech Stack*)
+
+- **Frontend**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Leaflet
+- **Backend & Validasi**: Next.js Route Handlers (`src/app/api`), Zod, Pino Logger
+- **Basis Data & ORM**: PostgreSQL (Supabase), Drizzle ORM, Drizzle Kit
+- **Antrean & Notifikasi**: Web Push API (`web-push`), BullMQ, Redis (`ioredis`), Outbox Worker (`worker/index.mjs`)
+- **Pelaporan**: ExcelJS (`exceljs`)
+- **CI/CD & Infrastruktur**: GitHub Actions (`tsc`, `eslint`, `next build`), Vercel, Supabase Storage, Upstash Redis
+
+---
+
+## 4. Struktur Direktori Proyek
+
+```text
+sehatklinik/
+├── .github/workflows/       # Pipeline Continuous Integration (typecheck, lint, build)
+├── db/migrations/           # Berkas migrasi skema SQL berurutan (01 s.d. 12)
+├── docs/                    # Dokumentasi teknis (PRD, ERD, Arsitektur, Kontrak API, Uji Deploy)
+├── public/                  # Aset publik, ikon aplikasi, dan Service Worker Web Push
+├── scripts/
+│   ├── db/                  # Skrip migrasi, seeding idempoten, pembersihan outbox, & verifikasi SQL
+│   └── uji/                 # Skrip pengujian otomatis API, RLS, concurrency, Web Push, & audit rute
+├── src/
+│   ├── app/
+│   │   ├── api/             # REST API Route Handlers (admin, auth, kunjungan, notifikasi, pasien, public, push)
+│   │   ├── daftar/          # Halaman registrasi pasien baru
+│   │   ├── dashboard/       # Ruang kerja terpadu seluruh peran terautentikasi
+│   │   └── login/           # Halaman autentikasi pengguna
+│   ├── components/          # Komponen antarmuka (ClinicWorkspace, NotificationDrawer, PublicSite, GenderAvatar)
+│   ├── context/             # Manajemen state global & sinkronisasi real-time (ClinicContext)
+│   ├── db/                  # Definisi skema Drizzle ORM dan koneksi pool PostgreSQL
+│   ├── lib/                 # Utilitas autentikasi, pembungkus transaksi RLS, tanggal, & penanganan error API
+│   └── utils/               # Klien HTTP API frontend, ekspor Excel rekap, & cetak ringkasan kunjungan
+└── worker/                  # Background worker pengiriman Web Push Notification
 ```
 
-### 2. Pasang Dependensi
+---
+
+## 5. Daftar Endpoint REST API Utama
+
+| Kelompok | Method & Path | Keterangan |
+| :--- | :--- | :--- |
+| **Publik** | `GET /api/public/klinik`, `layanan`, `dokter`, `jadwal` | Mengambil profil klinik, daftar poli, dokter, dan jadwal praktik aktif tanpa autentikasi. |
+| **Autentikasi** | `POST /api/auth/login`, `daftar`, `register`, `logout`, `refresh`; `GET /api/auth/me` | Manajemen sesi pengguna, registrasi pasien, pembaruan token, dan verifikasi profil aktif. |
+| **Kunjungan & Antrean** | `GET/POST /api/kunjungan`; `POST /api/kunjungan/[id]/transition`, `pemeriksaan` | Pendaftaran kunjungan, perpindahan status antrean, dan penyimpanan rekam pemeriksaan dokter. |
+| **Pasien & Riwayat** | `GET /api/pasien`, `GET /api/riwayat`, `PATCH /api/petugas/pasien/[id]`, `PATCH /api/profil` | Pencarian pasien, riwayat kunjungan pasien, koreksi identitas pasien, dan pembaruan profil akun. |
+| **Notifikasi & Push** | `GET/PATCH/DELETE /api/notifikasi`, `PATCH/DELETE /api/notifikasi/[id]`, `GET /api/push/kunci`, `POST/DELETE /api/push/langganan` | Pengambilan daftar notifikasi, tandai dibaca, penghapusan notifikasi satuan/massal, serta registrasi Web Push. |
+| **Administrasi** | `/api/admin/layanan`, `jadwal`, `pengguna`, `profil-klinik`, `rekap`, `pekerjaan-notifikasi` | Pengelolaan master klinik, anti-bentrok jadwal, akun staf, laporan rekapitulasi, dan antrean worker. |
+
+---
+
+## 6. Instalasi dan Konfigurasi Lingkungan
+
+### 6.1 Prasyarat Sistem
+- **Node.js** versi 20 atau lebih baru
+- **PostgreSQL / Supabase** beserta kredensial proyek (`DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`)
+- **Redis** (opsional; digunakan untuk antrean *worker* BullMQ)
+
+### 6.2 Instalasi Dependensi
 ```bash
 npm install
 ```
 
-### 3. Konfigurasi Environment Variables
-Salin berkas template environment:
+### 6.3 Konfigurasi Variabel Lingkungan
+Salin berkas `.env.example` menjadi `.env.local` dan lengkapi seluruh nilai variabel yang dibutuhkan:
 ```bash
 cp .env.example .env.local
 ```
-Lengkapi nilai-nilai variabel di dalam `.env.local` sesuai panduan tabel di bawah.
+
+Daftar variabel pada `.env.example`:
+- `NEXT_PUBLIC_SUPABASE_URL` — URL proyek Supabase
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Kunci publik *anonymous* Supabase
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Kunci *publishable* Supabase
+- `DATABASE_URL` — String koneksi PostgreSQL (disarankan menggunakan *transaction pooler* port `6543` pada lingkungan serverless)
+- `SUPABASE_SERVICE_ROLE_KEY` — Kunci *service role* server-side untuk operasi administratif dan penyimpanan
+- `NEXT_PUBLIC_VAPID_PUBLIC_KEY` & `VAPID_PUBLIC_KEY` — Kunci publik VAPID untuk langganan Web Push browser
+- `VAPID_PRIVATE_KEY` — Kunci privat VAPID untuk penandatanganan payload Web Push
+- `VAPID_SUBJECT` — Identitas pengirim notifikasi (contoh: `mailto:admin@sehatklinik.id`)
+- `REDIS_URL` — URI koneksi Redis (opsional; mendukung protokol `redis://` maupun `rediss://`)
 
 ---
 
-## 🔐 Tabel Environment Variables
+## 7. Migrasi Basis Data dan Data Awal (*Seed*)
 
-| Nama Variabel | Lingkungan | Deskripsi |
-|---|---|---|
-| `DATABASE_URL` | Server | String koneksi PostgreSQL pooler / direct (`postgresql://...`) |
-| `NEXT_PUBLIC_SUPABASE_URL` | Browser & Server | URL instance Supabase project (`https://xxxx.supabase.co`) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser & Server | Kunci anon/publik Supabase |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server Khusus | Kunci service role Supabase (Auth Admin & Storage internal) |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Browser & Server | Kunci publik VAPID Web Push untuk registrasi Service Worker |
-| `VAPID_PRIVATE_KEY` | Server Khusus | Kunci privat VAPID untuk penandatanganan payload Web Push |
-| `VAPID_SUBJECT` | Server Khusus | Kontak pengirim VAPID (`mailto:admin@kliniktujuh.com` atau URL) |
-| `REDIS_URL` | Server & Worker | URL koneksi Redis (`redis://...` atau `rediss://...` untuk SSL) |
-| `SEED_ALLOW` | Tooling / Script | Penanda izin eksekusi seed database (`1` untuk mengizinkan) |
-| `DEMO_LOGIN_ENABLED` | Server Khusus | Flag aktivasi endpoint backend `/api/auth/login-cepat` (`1` untuk aktif) |
-| `NEXT_PUBLIC_DEMO_LOGIN_ENABLED` | Browser | Flag tampilan tombol login cepat demo di halaman login frontend (`1` untuk aktif) |
-| `DEMO_LOGIN_PASSWORD` | Server Khusus | Kata sandi akun demo untuk autentikasi server (TIDAK diekspos ke browser) |
-
-> [!CAUTION]
-> Jangan pernah mengekspos `SUPABASE_SERVICE_ROLE_KEY`, `VAPID_PRIVATE_KEY`, `DATABASE_URL`, `REDIS_URL`, atau `DEMO_LOGIN_PASSWORD` ke sisi peramban atau berkas frontend. Variabel-variabel tersebut hanya boleh diakses di lingkungan server.
-
----
-
-## 🔑 Pembuatan Kunci VAPID (Web Push)
-
-Untuk mengaktifkan fitur notifikasi browser berbasis standar Web Push VAPID, buat pasangan kunci menggunakan perintah:
+### 7.1 Eksekusi Migrasi Skema
+Menjalankan berkas migrasi SQL secara berurutan pada basis data PostgreSQL:
 ```bash
-npx web-push generate-vapid-keys
+npm run db:migrate
 ```
-Keluaran perintah akan menghasilkan **Public Key** dan **Private Key**:
-1. Masukkan nilai Public Key ke variabel `NEXT_PUBLIC_VAPID_PUBLIC_KEY`.
-2. Masukkan nilai Private Key ke variabel `VAPID_PRIVATE_KEY`.
-3. Tentukan subjek kontak pada `VAPID_SUBJECT` (contoh: `mailto:admin@klinik.local`).
 
----
-
-## 🗄️ Konfigurasi Redis
-
-Redis digunakan untuk penyimpanan antrean tugas background worker (`BullMQ`) dan *sliding-window rate limiter*. Pilih salah satu opsi:
-
-### Opsi A: Docker Container (Lokal)
+### 7.2 Eksekusi Seed Data Idempoten
+Mengisi master data profil klinik, katalog layanan poli, jadwal praktik terstandar, akun pengujian lintas peran, serta data kunjungan/antrean awal sesuai spesifikasi PRD:
 ```bash
-docker run -d --name redis-klinik -p 6379:6379 redis:alpine
-```
-Setel di `.env.local`:
-```env
-REDIS_URL=redis://127.0.0.1:6379
+npm run db:seed
 ```
 
-### Opsi B: Memurai / Windows Native
-Jalankan layanan Memurai pada port default 6379.
+### 7.3 Daftar Akun Pengujian Standar
+Setelah proses *seeding* dijalankan, pengujian fungsional lintas peran dapat dilakukan menggunakan kredensial berikut:
 
-### Opsi C: Upstash Serverless Redis (Cloud)
-Gunakan koneksi TLS dari dashboard Upstash:
-```env
-REDIS_URL=rediss://default:token@host.upstash.io:6379
-```
-
-> [!NOTE]
-> Aplikasi web dirancang dengan arsitektur **fail-open** ber-log: bila koneksi Redis belum tersedia atau terputus, endpoint web tetap melayani transaksi bisnis secara normal (rate limit beralih ke cache memori lokal, dan notifikasi aman tersimpan pada tabel outbox database).
+| Peran | Email Akun | Kata Sandi Default |
+| :--- | :--- | :--- |
+| **Admin** | `admin@sehatklinik.id` | `Password123!` |
+| **Petugas** | `petugas@sehatklinik.id` | `Password123!` |
+| **Dokter 1** | `dokter1@sehatklinik.id` | `Password123!` |
+| **Dokter 2** | `dokter2@sehatklinik.id` | `Password123!` |
+| **Pasien 1** | `pasien1@sehatklinik.id` | `Password123!` |
+| **Pasien 2** | `pasien2@sehatklinik.id` | `Password123!` |
 
 ---
 
-## 🛠️ Migrasi Database & Seed Data
+## 8. Menjalankan Aplikasi
 
-### 1. Eksekusi Migrasi Skema
-Menjalankan berkas migrasi SQL berurutan (`01` sampai `12`) pada database:
-```bash
-node --env-file=.env.local scripts/db/migrate.mjs
-```
-
-### 2. Eksekusi Seed Data Idempoten
-Mengisi master data klinik, katalog layanan, jadwal praktik terstandar, 6 akun peran uji, dan 12 kunjungan/antrean demo sesuai spesifikasi PRD §6.3:
-
-**PowerShell (Windows):**
-```powershell
-$env:SEED_ALLOW="1"; node --env-file=.env.local scripts/db/seed.mjs
-```
-
-**Bash / Linux / macOS:**
-```bash
-SEED_ALLOW=1 npm run db:seed
-```
-
-> [!TIP]
-> Skrip seed bersifat **idempoten sejati**: aman dijalankan berulang kali tanpa memicu duplikasi data kunjungan, jadwal, maupun lonjakan baris notifikasi.
-
----
-
-## 👥 Akun Uji Coba Multi-Peran (Demo)
-
-Seluruh akun uji telah didaftarkan pada Supabase Auth dan disinkronkan ke tabel `profiles`:
-
-| Peran | Alamat Email | Kata Sandi | No. Rekam Medis / Identitas |
-|---|---|---|---|
-| **Admin** | `admin.klinik@gmail.com` | `Password123!` | Manajemen staf, master data, dan rekap |
-| **Petugas** | `rina.petugas@gmail.com` | `Password123!` | Loket pendaftaran, check-in, dan antrean |
-| **Dokter 1** | `dokter.reyhan@gmail.com` | `Password123!` | dr. Reyhan Adhitama (Poli Umum) |
-| **Dokter 2** | `nadira.kirana@gmail.com` | `Password123!` | drg. Nadira Kirana (Poli Gigi) |
-| **Pasien 1** | `ani.wulandari@gmail.com` | `Password123!` | Ani Wulandari (`RM-000001`) |
-| **Pasien 2** | `bagas.saputra@gmail.com` | `Password123!` | Bagas Saputra (`RM-000002`) |
-
----
-
-## ⚡ Login Cepat (Demo Penilaian)
-
-Fitur **Login Cepat** disediakan secara khusus atas permintaan revisi dosen pengampu untuk memudahkan penilaian dan demonstrasi 4 peran utama (**Pasien**, **Petugas**, **Dokter**, **Admin**) tanpa perlu mengetik kredensial satu per satu.
-
-### Prinsip Keamanan (Ketentuan Dosen No. 7)
-- Kata sandi akun demo **TIDAK PERNAH** ditulis atau diekspos di sisi browser (`NEXT_PUBLIC_*` maupun bundle JavaScript client).
-- Tombol di frontend hanya mengirim payload peran (`{ peran: "pasien" | "petugas" | "dokter" | "admin" }`) ke endpoint server `POST /api/auth/login-cepat`.
-- Backend memetakan peran ke akun email seed terstandar dan melakukan proses autentikasi resmi dengan kata sandi dari variabel server `DEMO_LOGIN_PASSWORD`.
-- Dilindungi pembatas laju (*rate limiter*) ketat: maksimal 10 permintaan per menit per alamat IP.
-
-### Cara Mengaktifkan Fitur untuk Penilaian
-Tambahkan variabel berikut ke berkas `.env.local`:
-```env
-DEMO_LOGIN_ENABLED=1
-NEXT_PUBLIC_DEMO_LOGIN_ENABLED=1
-DEMO_LOGIN_PASSWORD=Password123!
-```
-Setelah server Next.js dijalankan, pada halaman Login (`/`) akan muncul blok tombol **"Masuk cepat (demo)"** berisi 4 tombol peran yang langsung mengarahkan penilai ke dasbor masing-masing peran.
-
-### Cara Mematikan Fitur Setelah Penilaian Selesai
-Untuk mengembalikan sistem ke mode produksi murni, cukup kosongkan atau set variabel ke `0` pada `.env.local`:
-```env
-DEMO_LOGIN_ENABLED=0
-NEXT_PUBLIC_DEMO_LOGIN_ENABLED=0
-DEMO_LOGIN_PASSWORD=
-```
-Ketika dimatikan:
-1. Blok tombol "Masuk cepat (demo)" otomatis hilang dari antarmuka login frontend.
-2. Endpoint backend `POST /api/auth/login-cepat` akan otomatis menolak seluruh permintaan dengan status **HTTP 404 (Not Found)**.
-
----
-
-## 🖥️ Menjalankan Aplikasi
-
-### 1. Menjalankan Server Web (Next.js)
-
+### 8.1 Server Web Next.js
 **Mode Pengembangan:**
 ```bash
 npm run dev
 ```
-Akses aplikasi melalui browser di `http://localhost:3000`.
+Akses aplikasi melalui peramban pada alamat `http://localhost:3000`.
 
 **Mode Produksi:**
 ```bash
@@ -187,49 +149,56 @@ npm run build
 npm run start
 ```
 
-### 2. Menjalankan Background Worker (Web Push)
-Buka terminal terpisah untuk menjalankan consumer worker BullMQ yang memproses antrean notifikasi:
+### 8.2 Background Worker Web Push
+Buka terminal terpisah untuk menjalankan proses *worker* yang memproses pengiriman notifikasi *Web Push* dari antrean:
 ```bash
 npm run worker
 ```
 
 ---
 
-## 🧪 Eksekusi Pengujian Otomatis
+## 9. Eksekusi Pengujian dan Verifikasi Kualitas
 
-Repositori dilengkapi dengan suite pengujian otomatis untuk memverifikasi integritas backend:
+Repositori ini dilengkapi skrip pengujian otomatis dan pemeriksaan kualitas kode untuk memastikan integritas sistem sebelum *deployment*:
+
 ```powershell
-# 1. Master Suite Pengujian Alur PRD §5 & Keamanan API
+# 1. Master Suite Pengujian Alur Bisnis & Keamanan API
 powershell -ExecutionPolicy Bypass -File scripts/uji/uji-suite.ps1
 
-# 2. Pembuktian Integritas Constraint Database (SQL ROLLBACK)
-node --env-file=.env.local scripts/db/verifikasi-db.sql # atau eksekusi langsung di PostgreSQL client
+# 2. Verifikasi Integritas Constraint & Kebijakan RLS Basis Data
+node --env-file=.env.local scripts/uji/uji-rls.mjs
 
-# 3. Pengecekan Type Safety & Linting
+# 3. Pemeriksaan Type Safety, Linting, dan Kompilasi Produksi (selaras dengan CI)
 npx tsc --noEmit
 npm run lint
+npm run build
 ```
 
 ---
 
-## 🌐 Panduan Deployment Ringkas
+## 10. Panduan Deployment Produksi
 
-1. **Aplikasi Web (Next.js Frontend & API)**:
-   - Hubungkan repositori Git ke [Vercel](https://vercel.com).
-   - Masukkan environment variables: `DATABASE_URL` (gunakan transaction pooler Supabase port 6543 / 5432), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, dan `REDIS_URL`.
-   - Vercel akan mengompilasi dan menyediakan URL HTTPS publik.
-2. **Background Worker & Redis**:
-   - Deploy direktori worker ke platform proses persisten seperti [Railway](https://railway.app) atau [Render](https://render.com) dengan perintah start `npm run worker`.
-   - Gunakan [Upstash Redis](https://upstash.com) dengan protokol `rediss://` untuk antrean tugas.
-3. **Database & Storage**:
-   - Instance PostgreSQL dan bucket penyimpanan publik `foto-dokter` terkelola pada [Supabase](https://supabase.com).
+1. **Aplikasi Web (Vercel)**:
+   - Hubungkan repositori GitHub ke **Vercel**.
+   - Konfigurasikan seluruh *environment variables* sesuai berkas `.env.example` pada pengaturan proyek Vercel.
+   - Setiap *push* ke branch `main` akan menjalankan validasi otomatis melalui GitHub Actions (`.github/workflows/ci.yml`) dan memicu *deployment* produksi di Vercel.
+2. **Background Worker & Redis (Railway / Render & Upstash)**:
+   - Jalankan proses *worker* pada layanan persisten (seperti Railway atau Render) dengan perintah `npm run worker:prod`.
+   - Gunakan layanan Redis terkelola (seperti Upstash Redis dengan protokol TLS `rediss://`) pada variabel `REDIS_URL`.
+3. **Basis Data & Penyimpanan Objek (Supabase)**:
+   - Gunakan PostgreSQL terkelola pada Supabase beserta bucket penyimpanan publik `foto-dokter` untuk berkas foto profil dokter.
 
 ---
 
-## 📚 Tautan Dokumentasi Terkait
+## 11. Dokumentasi Teknis Terkait
 
-- [Arsitektur & Keputusan Desain](docs/ARSITEKTUR.md)
+Seluruh dokumen perancangan, spesifikasi kebutuhan, kontrak antarmuka, dan bukti pengujian tersimpan pada direktori `docs/`:
+
+- [Dokumen Induk Proyek](docs/DOKUMEN_INDUK.md)
+- [Product Requirements Document (PRD)](docs/PRD.md)
+- [Arsitektur dan Keputusan Desain](docs/ARSITEKTUR.md)
 - [Diagram Hubungan Entitas (ERD)](docs/ERD.md)
-- [Daftar Fitur & Panduan Uji Manual](docs/FITUR.md)
-- [Bukti Verifikasi Sembilan Butir Evaluasi](docs/BUKTI_VERIFIKASI.md)
-- [Panduan Deployment & Konfigurasi Cloud](docs/DEPLOYMENT.md)
+- [Kontrak API Sistem Informasi Klinik Kesehatan](docs/Kontrak%20API%20Sistem%20Informasi%20Klinik%20Kesehatan.md)
+- [Daftar Fitur dan Panduan Uji Manual](docs/FITUR.md)
+- [Bukti Verifikasi Evaluasi](docs/BUKTI_VERIFIKASI.md)
+- [Panduan Deployment dan Uji Produksi](docs/DEPLOYMENT.md) & [Log Uji Deploy](docs/UJI_DEPLOY.md)
