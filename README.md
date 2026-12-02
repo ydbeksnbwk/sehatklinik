@@ -88,7 +88,7 @@ sehatklinik/
 
 ### 6.2 Kloning Repositori dan Instalasi Dependensi
 ```bash
-git clone [https://github.com/alnafs23/sehatklinik.git](https://github.com/alnafs23/sehatklinik.git)
+git clone [https://github.com/ydbeksnbwk/sehatklinik](https://github.com/ydbeksnbwk/sehatklinik)
 cd sehatklinik
 npm install
 ```
