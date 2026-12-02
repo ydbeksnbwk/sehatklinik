@@ -2,8 +2,8 @@
 
 **SehatKlinik** adalah aplikasi web *full-stack* berbasis **Next.js 15 (App Router)**, **PostgreSQL (Supabase)**, **Drizzle ORM**, **Row-Level Security (RLS)**, dan **Web Push Notification (BullMQ / Outbox Worker)** untuk mengelola pendaftaran kunjungan pasien, antrean poli secara *real-time*, pencatatan rekam pemeriksaan medis, serta administrasi operasional klinik.
 
-- **Repositori Kode**: `https://github.com/alnafs23/sehatklinik`
-- **Aplikasi Produksi (Vercel)**: `https://sehatklinik.vercel.app` *(sesuaikan apabila menggunakan domain kustom)*
+- **Repositori Kode**: `https://github.com/ydbeksnbwk/sehatklinik`
+- **Aplikasi Produksi (Vercel)**: `https://sehatklinik.vercel.app` 
 
 ---
 
@@ -201,16 +201,4 @@ npm run build
 
 ---
 
-## 11. Dokumentasi Teknis Terkait
 
-Seluruh dokumen perancangan, spesifikasi kebutuhan, kontrak antarmuka, dan bukti pengujian tersimpan pada direktori `docs/`:
-
-- [Dokumen Induk Proyek](docs/DOKUMEN_INDUK.md)
-- [Product Requirements Document (PRD)](docs/PRD.md)
-- [Arsitektur dan Keputusan Desain](docs/ARSITEKTUR.md)
-- [Diagram Hubungan Entitas (ERD)](docs/ERD.md)
-- [Kontrak API Sistem Informasi Klinik Kesehatan](docs/Kontrak%20API%20Sistem%20Informasi%20Klinik%20Kesehatan.md)
-- [Daftar Fitur dan Panduan Uji Manual](docs/FITUR.md)
-- [Status Implementasi Proyek](docs/STATUS.md)
-- [Bukti Verifikasi Evaluasi](docs/BUKTI_VERIFIKASI.md)
-- [Panduan Deployment dan Uji Produksi](docs/DEPLOYMENT.md) & [Log Uji Deploy](docs/UJI_DEPLOY.md)
