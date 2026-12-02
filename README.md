@@ -2,13 +2,16 @@
 
 **SehatKlinik** adalah aplikasi web *full-stack* berbasis **Next.js 15 (App Router)**, **PostgreSQL (Supabase)**, **Drizzle ORM**, **Row-Level Security (RLS)**, dan **Web Push Notification (BullMQ / Outbox Worker)** untuk mengelola pendaftaran kunjungan pasien, antrean poli secara *real-time*, pencatatan rekam pemeriksaan medis, serta administrasi operasional klinik.
 
+- **Repositori Kode**: `https://github.com/alnafs23/sehatklinik`
+- **Aplikasi Produksi (Vercel)**: `https://sehatklinik.vercel.app` *(sesuaikan apabila menggunakan domain kustom)*
+
 ---
 
 ## 1. Arsitektur dan Keamanan Sistem
 
-- **Kontrol Akses Berbasis Peran (RBAC) & Row-Level Security (RLS)**: Pemisahan hak akses ketat untuk empat peran utama (`Admin`, `Petugas`, `Dokter`, dan `Pasien`) yang divalidasi pada lapisan middleware/route handler maupun langsung pada tingkat kebijakan baris basis data PostgreSQL (`denganRls`).
-- **Autentikasi Sesi Standar**: Menggunakan mekanisme masuk berbasis kredensial email dan kata sandi (`POST /api/auth/login`), registrasi mandiri pasien (`POST /api/auth/daftar`), serta manajemen token sesi (`me`, `refresh`, `logout`) tanpa celah bypass login demo pada lingkungan produksi.
-- **Arsitektur Fail-Open Ber-log**: Apabila koneksi Redis belum tersedia atau terputus, seluruh transaksi bisnis utama tetap berjalan normal secara *fail-open*—pembatasan laju (*rate limiting*) otomatis beralih ke cache memori lokal dan antrean notifikasi tersimpan aman di dalam tabel outbox PostgreSQL untuk diproses ulang oleh *worker*.
+- **Kontrol Akses Berbasis Peran (RBAC) & Row-Level Security (RLS)**: Pemisahan hak akses ketat untuk empat peran utama (`Admin`, `Petugas`, `Dokter`, dan `Pasien`) yang divalidasi pada lapisan *middleware*/*route handler* maupun langsung pada tingkat kebijakan baris basis data PostgreSQL (`denganRls`).
+- **Autentikasi Sesi Standar**: Menggunakan mekanisme masuk berbasis kredensial email dan kata sandi (`POST /api/auth/login`), registrasi mandiri pasien (`POST /api/auth/daftar`), serta manajemen token sesi (`me`, `refresh`, `logout`) tanpa celah *bypass* login demo pada lingkungan produksi.
+- **Arsitektur Fail-Open Ber-log**: Apabila koneksi Redis belum tersedia atau terputus, seluruh transaksi bisnis utama tetap berjalan normal secara *fail-open*—pembatasan laju (*rate limiting*) otomatis beralih ke *cache* memori lokal dan antrean notifikasi tersimpan aman di dalam tabel outbox PostgreSQL untuk diproses ulang oleh *worker*.
 
 ---
 
@@ -66,12 +69,12 @@ sehatklinik/
 
 | Kelompok | Method & Path | Keterangan |
 | :--- | :--- | :--- |
-| **Publik** | `GET /api/public/klinik`, `layanan`, `dokter`, `jadwal` | Mengambil profil klinik, daftar poli, dokter, dan jadwal praktik aktif tanpa autentikasi. |
+| **Publik & Kesehatan** | `GET /api/health`, `/api/public/klinik`, `layanan`, `dokter`, `jadwal` | Pemeriksaan status layanan dan pengambilan data profil klinik, poli, dokter, serta jadwal aktif. |
 | **Autentikasi** | `POST /api/auth/login`, `daftar`, `register`, `logout`, `refresh`; `GET /api/auth/me` | Manajemen sesi pengguna, registrasi pasien, pembaruan token, dan verifikasi profil aktif. |
 | **Kunjungan & Antrean** | `GET/POST /api/kunjungan`; `POST /api/kunjungan/[id]/transition`, `pemeriksaan` | Pendaftaran kunjungan, perpindahan status antrean, dan penyimpanan rekam pemeriksaan dokter. |
 | **Pasien & Riwayat** | `GET /api/pasien`, `GET /api/riwayat`, `PATCH /api/petugas/pasien/[id]`, `PATCH /api/profil` | Pencarian pasien, riwayat kunjungan pasien, koreksi identitas pasien, dan pembaruan profil akun. |
 | **Notifikasi & Push** | `GET/PATCH/DELETE /api/notifikasi`, `PATCH/DELETE /api/notifikasi/[id]`, `GET /api/push/kunci`, `POST/DELETE /api/push/langganan` | Pengambilan daftar notifikasi, tandai dibaca, penghapusan notifikasi satuan/massal, serta registrasi Web Push. |
-| **Administrasi** | `/api/admin/layanan`, `jadwal`, `pengguna`, `profil-klinik`, `rekap`, `pekerjaan-notifikasi` | Pengelolaan master klinik, anti-bentrok jadwal, akun staf, laporan rekapitulasi, dan antrean worker. |
+| **Administrasi** | `/api/admin/layanan`, `jadwal`, `pengguna`, `profil-klinik`, `rekap`, `pekerjaan-notifikasi` | Pengelolaan master klinik, anti-bentrok jadwal, akun staf, laporan rekapitulasi, dan antrean *worker*. |
 
 ---
 
@@ -79,11 +82,14 @@ sehatklinik/
 
 ### 6.1 Prasyarat Sistem
 - **Node.js** versi 20 atau lebih baru
+- **Git** untuk kloning repositori
 - **PostgreSQL / Supabase** beserta kredensial proyek (`DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`)
 - **Redis** (opsional; digunakan untuk antrean *worker* BullMQ)
 
-### 6.2 Instalasi Dependensi
+### 6.2 Kloning Repositori dan Instalasi Dependensi
 ```bash
+git clone [https://github.com/alnafs23/sehatklinik.git](https://github.com/alnafs23/sehatklinik.git)
+cd sehatklinik
 npm install
 ```
 
@@ -93,14 +99,19 @@ Salin berkas `.env.example` menjadi `.env.local` dan lengkapi seluruh nilai vari
 cp .env.example .env.local
 ```
 
+Untuk menghasilkan pasangan kunci VAPID Web Push baru, jalankan:
+```bash
+npx web-push generate-vapid-keys
+```
+
 Daftar variabel pada `.env.example`:
 - `NEXT_PUBLIC_SUPABASE_URL` — URL proyek Supabase
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Kunci publik *anonymous* Supabase
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Kunci *publishable* Supabase
 - `DATABASE_URL` — String koneksi PostgreSQL (disarankan menggunakan *transaction pooler* port `6543` pada lingkungan serverless)
 - `SUPABASE_SERVICE_ROLE_KEY` — Kunci *service role* server-side untuk operasi administratif dan penyimpanan
-- `NEXT_PUBLIC_VAPID_PUBLIC_KEY` & `VAPID_PUBLIC_KEY` — Kunci publik VAPID untuk langganan Web Push browser
-- `VAPID_PRIVATE_KEY` — Kunci privat VAPID untuk penandatanganan payload Web Push
+- `NEXT_PUBLIC_VAPID_PUBLIC_KEY` & `VAPID_PUBLIC_KEY` — Kunci publik VAPID untuk langganan Web Push peramban
+- `VAPID_PRIVATE_KEY` — Kunci privat VAPID untuk penandatanganan *payload* Web Push
 - `VAPID_SUBJECT` — Identitas pengirim notifikasi (contoh: `mailto:admin@sehatklinik.id`)
 - `REDIS_URL` — URI koneksi Redis (opsional; mendukung protokol `redis://` maupun `rediss://`)
 
@@ -109,7 +120,7 @@ Daftar variabel pada `.env.example`:
 ## 7. Migrasi Basis Data dan Data Awal (*Seed*)
 
 ### 7.1 Eksekusi Migrasi Skema
-Menjalankan berkas migrasi SQL secara berurutan pada basis data PostgreSQL:
+Menjalankan berkas migrasi SQL secara berurutan (`01` sampai `12`) untuk membentuk tabel utama (`profil_klinik`, `pengguna`, `pasien`, `dokter`, `layanan`, `jadwal_praktik`, `kunjungan`, `pemeriksaan`, `notifikasi`, `langganan_push`, dan `outbox_notifikasi`) beserta kebijakan RLS:
 ```bash
 npm run db:migrate
 ```
@@ -200,5 +211,6 @@ Seluruh dokumen perancangan, spesifikasi kebutuhan, kontrak antarmuka, dan bukti
 - [Diagram Hubungan Entitas (ERD)](docs/ERD.md)
 - [Kontrak API Sistem Informasi Klinik Kesehatan](docs/Kontrak%20API%20Sistem%20Informasi%20Klinik%20Kesehatan.md)
 - [Daftar Fitur dan Panduan Uji Manual](docs/FITUR.md)
+- [Status Implementasi Proyek](docs/STATUS.md)
 - [Bukti Verifikasi Evaluasi](docs/BUKTI_VERIFIKASI.md)
 - [Panduan Deployment dan Uji Produksi](docs/DEPLOYMENT.md) & [Log Uji Deploy](docs/UJI_DEPLOY.md)
