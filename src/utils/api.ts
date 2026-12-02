@@ -338,6 +338,21 @@ export async function apiTandaiNotifikasiDibaca(id: string) {
   });
 }
 
+export async function apiHapusNotifikasi(id: string) {
+  return fetchApi<{ id: string; deleted: boolean }>(`/api/notifikasi/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function apiHapusSemuaNotifikasi() {
+  return fetchApi<{ dihapus: number }>("/api/notifikasi", {
+    method: "DELETE",
+  });
+}>(`/api/notifikasi/${id}`, {
+    method: "PATCH",
+  });
+}
+
 // Pekerjaan Web Push Notifikasi (Admin & Petugas)
 export type PekerjaanNotifikasiItem = {
   id: string;

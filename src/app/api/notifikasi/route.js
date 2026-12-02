@@ -76,4 +76,22 @@ async function _PATCH(request) {
 }
 
 export const GET = apiHandler(_GET, { route: "GET /api/notifikasi" });
+// Hapus semua notifikasi milik pengguna yang sedang login.
+async function _DELETE(request) {
+  try {
+    const { profile, user } = await requireRole(request);
+    const userId = profile?.id || user?.id;
+    const res = await denganRls(userId, (tx) =>
+      tx
+        .delete(notifikasi)
+        .where(eq(notifikasi.profileId, userId))
+        .returning({ id: notifikasi.id }),
+    );
+    return NextResponse.json({ data: { dihapus: res.length } });
+  } catch (err) {
+    return handleError(err, "DELETE /api/notifikasi");
+  }
+}
+
 export const PATCH = apiHandler(_PATCH, { route: "PATCH /api/notifikasi" });
+export const DELETE = apiHandler(_DELETE, { route: "DELETE /api/notifikasi" });

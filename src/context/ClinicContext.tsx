@@ -27,6 +27,8 @@ import {
   apiSimpanPushSubscription,
   apiHapusPushSubscription,
   apiTandaiSemuaNotifikasiDibaca,
+  apiHapusNotifikasi,
+  apiHapusSemuaNotifikasi,
   apiTandaiNotifikasiDibaca,
 } from "@/utils/api";
 import {
@@ -1312,10 +1314,14 @@ export function ClinicProvider({ children }: { children: ReactNode }) {
 
   const deleteNotification = (id: string) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (!id.startsWith("reminder-")) {
+      apiHapusNotifikasi(id).catch(() => {});
+    }
   };
 
   const clearAllNotifications = () => {
     setNotifications([]);
+    apiHapusSemuaNotifikasi().catch(() => {});
     notify("Seluruh riwayat notifikasi telah dibersihkan.");
   };
 

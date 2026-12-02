@@ -16,6 +16,8 @@ export default function NotificationDrawer() {
     setNotificationDrawerOpen,
     markNotificationAsRead,
     markAllNotificationsAsRead,
+    deleteNotification,
+    clearAllNotifications,
     webPushPermission,
     pushSubscriptionActive,
     requestWebPushPermission,
@@ -208,14 +210,28 @@ export default function NotificationDrawer() {
             </button>
           </div>
 
-          {unreadItems.length > 0 && (
-            <button
-              className="notif-read-all-btn"
-              onClick={markAllNotificationsAsRead}
-            >
-              Tandai semua dibaca
-            </button>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            {unreadItems.length > 0 && (
+              <button
+                type="button"
+                className="notif-read-all-btn"
+                onClick={markAllNotificationsAsRead}
+              >
+                Tandai dibaca
+              </button>
+            )}
+            {userNotifications.length > 0 && (
+              <button
+                type="button"
+                className="notif-read-all-btn"
+                style={{ color: "#dc2626" }}
+                onClick={clearAllNotifications}
+                title="Hapus semua notifikasi"
+              >
+                Hapus semua
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Notification Items List */}
@@ -302,6 +318,7 @@ export default function NotificationDrawer() {
 
                     {!item.isRead && (
                       <button
+                        type="button"
                         className="notif-mark-read-link"
                         onClick={(e) => {
                           e.stopPropagation()
@@ -311,6 +328,18 @@ export default function NotificationDrawer() {
                         Tandai dibaca
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="notif-mark-read-link"
+                      style={{ color: "#dc2626", marginLeft: "auto" }}
+                      title="Hapus notifikasi ini"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        deleteNotification(item.id)
+                      }}
+                    >
+                      Hapus
+                    </button>
                   </div>
                 </div>
               </div>
